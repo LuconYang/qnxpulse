@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QNXPulse -- QNX 8.0 Real-Time Microkernel Profiler</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <div class="brand-title">QNXPulse</div>
+          <div class="brand-sub" id="target-uname">QNX 8.0.0 Microkernel Profiler</div>
+        </div>
+      </div>
+
+      <div class="status-pills">
+        <span class="pill pill-blue" id="mode-pill">CONNECTING</span>
+        <span class="pill pill-neutral" id="qconn-pill">qconn :8000</span>
+        <span class="meta-clock" id="updated-at">--:--:-- UTC</span>
+      </div>
+
+      <nav class="action-bar" aria-label="Benchmark and trace controls">
+        <button class="btn btn-primary" id="btn-compare" data-action="compare">
+          Compare Inversion vs Inherit
+        </button>
+        <button class="btn btn-secondary" id="btn-fixed" data-action="fixed">
+          Fixed-Prio Bug
+        </button>
+        <button class="btn btn-secondary" id="btn-inherit" data-action="inherit">
+          Native Inherit
+        </button>
+        <button class="btn btn-secondary" id="btn-trace" data-action="trace">
+          Capture .kev Trace
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="error-banner hidden" id="error-banner" role="alert"></div>
+
+    <section class="hero-strip">
+      <div>
+        <h1 class="hero-heading">Microkernel Determinism &amp; Latency Regression</h1>
+        <p class="hero-lead">
+          Live QNX 8.0 channel priority inheritance telemetry, instrumented kernel dispatch profiling
+          (<code>procnto-smp-instr</code>), and deterministic CI regression gating.
+        </p>
+      </div>
+      <div class="hero-badge-box">
+        <div class="mini-label">CI Regression Gate</div>
+        <div class="gate-verdict" id="hero-verdict">--</div>
+        <div class="mini-sub" id="hero-impact">Awaiting sample</div>
+      </div>
+    </section>
+
+    <section class="kpi-grid" aria-label="Key real-time metrics">
+      <article class="card kpi-card">
+        <div class="kpi-head">
+          <span class="mini-label">P99 IPC Latency</span>
+          <span class="pill pill-green" id="kpi-factor">--</span>
+        </div>
+        <div class="kpi-value mono" id="kpi-p99">--</div>
+        <div class="kpi-foot" id="kpi-p99-sub">Fixed vs Native Inheritance</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-head">
+          <span class="mini-label">Deadline Miss Rate (500 us)</span>
+          <span class="pill pill-red" id="kpi-miss-pill">--</span>
+        </div>
+        <div class="kpi-value mono" id="kpi-miss">--</div>
+        <div class="kpi-foot" id="kpi-miss-sub">Fixed BUG -> Native FIX</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-head">
+          <span class="mini-label">Server Priority Inheritance</span>
+          <span class="pill pill-blue" id="kpi-prio-pill">SCHED_FIFO</span>
+        </div>
+        <div class="kpi-value mono" id="kpi-prio">--</div>
+        <div class="kpi-foot" id="kpi-prio-sub">Observed effective priority</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-head">
+          <span class="mini-label">Kernel Dispatch P99 (.kev)</span>
+          <span class="pill pill-yellow" id="kpi-kev-pill">tracelogger</span>
+        </div>
+        <div class="kpi-value mono" id="kpi-dispatch">--</div>
+        <div class="kpi-foot" id="kpi-dispatch-sub">THREADY -> THRUNNING</div>
+      </article>
+    </section>
+
+    <section class="bento-main">
+      <article class="card panel-chart">
+        <div class="panel-header">
+          <div>
+            <h2>MsgSend / MsgReply Round-Trip Waveform</h2>
+            <p class="panel-sub">
+              Isolated RT core (CPU 1) under mid-priority (prio 20) interference; 500 us real-time deadline.
+            </p>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><i class="swatch swatch-red"></i>Fixed Priority Bug</span>
+            <span class="legend-item"><i class="swatch swatch-green"></i>Native Inheritance Fix</span>
+            <span class="legend-item"><i class="swatch swatch-dash"></i>500 us Deadline</span>
+          </div>
+        </div>
+        <div class="chart-wrap" id="waveform-container"></div>
+        <div class="quantile-strip" id="quantile-strip"></div>
+        <div class="mech-grid" aria-label="QNX 8.0 priority inheritance mechanism">
+          <div class="mech-step">
+            <span class="mini-label">01 · Microkernel IPC</span>
+            <p>High-priority client (<code>prio 30</code>) blocks in <code>MsgSend()</code> on CPU 1 while mid-priority spinner (<code>prio 20</code>) competes.</p>
+          </div>
+          <div class="mech-step">
+            <span class="mini-label">02 · Fixed-Priority Bug</span>
+            <p><code>_NTO_CHF_FIXED_PRIORITY</code> locks server at <code>prio 12</code>; spinner preempts server for 1.5 ms, driving 100% deadline misses.</p>
+          </div>
+          <div class="mech-step">
+            <span class="mini-label">03 · Native QNX 8.0 Fix</span>
+            <p><code>ChannelCreate(0)</code> atomically floats server <code>12 -&gt; 30</code> inside the microkernel, cutting P99 latency 7.8x--10x to 0% misses.</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="card panel-diagnosis">
+        <div class="panel-header">
+          <div>
+            <h2>Deterministic Root-Cause &amp; CI Gate</h2>
+            <p class="panel-sub">Zero external API keys required; offline rule verification.</p>
+          </div>
+          <span class="pill" id="diag-status-pill">--</span>
+        </div>
+        <div class="gate-table-wrap" id="gate-checks"></div>
+        <div class="findings-list" id="findings-list"></div>
+      </article>
+    </section>
+
+    <section class="bento-secondary">
+      <article class="card panel-trace">
+        <div class="panel-header">
+          <div>
+            <h2>Instrumented Kernel Trace (procnto-smp-instr)</h2>
+            <p class="panel-sub" id="trace-meta">Events, CPU switches, interrupts, and dispatch hotspots</p>
+          </div>
+          <span class="pill pill-neutral mono" id="trace-kev-size">-- KB</span>
+        </div>
+        <div class="timeline-wrap" id="trace-timeline"></div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Process / Thread</th>
+              <th>PID / TID</th>
+              <th class="num">Samples</th>
+              <th class="num">P50 (us)</th>
+              <th class="num">P99 (us)</th>
+              <th class="num">Max (us)</th>
+            </tr>
+          </thead>
+          <tbody id="trace-threads-body"></tbody>
+        </table>
+      </article>
+
+      <article class="card panel-target">
+        <div class="panel-header">
+          <div>
+            <h2>Target Telemetry &amp; /dev/qpulse</h2>
+            <p class="panel-sub" id="sys-summary">pidin, Resource Manager devctl, and MCP Server</p>
+          </div>
+          <span class="pill pill-green mono" id="mem-pill">-- MB free</span>
+        </div>
+
+        <div class="subblock">
+          <div class="mini-label">Thread State Distribution (pidin)</div>
+          <div class="state-bar" id="thread-state-bar"></div>
+          <div class="state-chips" id="thread-state-chips"></div>
+        </div>
+
+        <div class="subblock">
+          <div class="mini-label">Native QNX Resource Manager (/dev/qpulse devctl)</div>
+          <div class="resmgr-grid" id="resmgr-compare"></div>
+        </div>
+
+        <div class="subblock">
+          <div class="subblock-head">
+            <span class="mini-label">AI Agent MCP Server (stdio JSON-RPC 2.0)</span>
+            <button class="btn-inline" id="btn-copy-mcp">Copy config</button>
+          </div>
+          <pre class="code-box mono" id="mcp-snippet">{
+  "mcpServers": {
+    "qnxpulse": {
+      "command": "python3",
+      "args": ["-m", "qnxpulse", "mcp"]
+    }
+  }
+}</pre>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>QNXPulse v0.1.0 -- Apache-2.0 -- QNX SDP 8.0 Host Tool</span>
+    <span class="mono">CLI: qnxpulse {status|collect|bench|trace|diff|serve|mcp}</span>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

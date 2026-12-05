@@ -1,0 +1,21 @@
+TRACEPRINTER version 1.02
+TRACEPARSER LIBRARY version 1.02
+ -- HEADER FILE INFORMATION --
+            TRACE_DATE:: (len=24) -> "Sat Dec  5 15:07:58 2026"
+       TRACE_VER_MAJOR:: (len=1) -> "2"
+       TRACE_VER_MINOR:: (len=2) -> "01"
+        TRACE_ENCODING:: (len=14) -> "16 byte events"
+t:0x0000000000 CPU:01 PROCESS         :PROCCREATE_NAME    ppid:0 pid:1 name:/proc/boot/procnto-smp-instr
+t:0x0000000100 CPU:01 PROCESS         :PROCCREATE_NAME    ppid:1 pid:1470485 name:/tmp/qpulse/qpulse_ipc_bench
+t:0x0000000200 CPU:01 PROCESS         :PROCTHREAD_NAME    pid:1470485 tid:1 name:qp_cli_high
+t:0x0000000300 CPU:01 PROCESS         :PROCTHREAD_NAME    pid:1470485 tid:2 name:qp_srv_low
+t:0x0000000400 CPU:01 PROCESS         :PROCTHREAD_NAME    pid:1470485 tid:3 name:qp_spin_mid
+t:0x0000001000 CPU:01 THREAD          :THREADY            pid:1470485 tid:2
+t:0x0000001050 CPU:01 THREAD          :THRUNNING          pid:1470485 tid:3
+t:0x0000400000 CPU:01 THREAD          :THRUNNING          pid:1470485 tid:2
+t:0x0000401000 CPU:01 COMM            :MSG_RECEIVEV/14    chid:0x00000001 pid:1470485
+t:0x0000402000 CPU:01 COMM            :MSG_REPLYV/15      ret_val:0 pid:1470485
+t:0x0000403000 CPU:00 THREAD          :THINTR             pid:1 tid:3
+t:0x0000404000 CPU:00 KERNEL          :SEND_IPI_64        target_cpu:1
+t:0x0000405000 CPU:01 THREAD          :THREADY            pid:1470485 tid:1
+t:0x0000405700 CPU:01 THREAD          :THRUNNING          pid:1470485 tid:1

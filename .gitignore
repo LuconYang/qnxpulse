@@ -1,0 +1,34 @@
+# Build artifacts
+target/build/
+*.o
+*.elf
+*.kev
+*.vmdk
+*.img
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Local runtime & temporary files
+.tmp/
+*.log
+.env
+.env.*
+!.env.example
+options_file
+*.auth
+*.key
+*.pem
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
+.claude/
+.codex/
+.gemini/

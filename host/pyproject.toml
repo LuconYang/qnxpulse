@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qnxpulse"
+version = "0.1.0"
+description = "Real-Time Microkernel Telemetry, Trace Profiler & Latency Regression Host Tool for QNX 8.0"
+readme = "../README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+qnxpulse = "qnxpulse.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["qnxpulse*"]
+
+[tool.setuptools.package-data]
+qnxpulse = ["web/*"]
