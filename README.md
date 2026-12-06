@@ -189,7 +189,7 @@ qnxpulse/
 │       ├── mcp_server.py        # stdio JSON-RPC 2.0 MCP Server
 │       ├── web_server.py        # Threaded HTTP + SSE server
 │       └── web/                 # Editorial-minimalist SVG oscilloscope dashboard
-├── .github/workflows/ci.yml     # Ubuntu + macOS x Python 3.9/3.12 CI gate
+├── .github/workflows/ci.yml     # Ubuntu + macOS x Python 3.11/3.12 CI gate
 ├── docs/                        # Verified live QNX 8.0.0 dashboard screenshots
 ├── scripts/                     # setup_qemu_target.sh & run_e2e_regression.sh
 ├── tests/                       # 25 unit & integration tests + verified QNX 8.0 fixtures
