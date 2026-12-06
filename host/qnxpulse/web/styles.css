@@ -153,6 +153,28 @@ code {
   border-color: #B8B5AC;
 }
 
+.btn-ghost {
+  background: transparent;
+  color: var(--ink-secondary);
+  border-color: var(--border);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.btn-ghost:hover {
+  background: #F1EFEA;
+  color: var(--ink);
+  border-color: var(--border-strong);
+}
+
+.action-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border-strong);
+  align-self: center;
+  margin: 0 2px;
+}
+
 .btn-inline {
   background: transparent;
   border: 1px solid var(--border);
@@ -298,6 +320,7 @@ code {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 20px 22px;
+  min-width: 0;
   transition: box-shadow 200ms ease;
 }
 
@@ -655,8 +678,8 @@ code {
   border: 1px solid #F3C4C6;
   border-radius: 5px;
   padding: 6px 9px;
-  overflow-x: auto;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .slog-strip.clean {

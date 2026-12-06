@@ -23,7 +23,12 @@ from .collectors import (
     run_resmgr_experiment,
     watch_process,
 )
-from .demo_data import SAMPLE_TRACEPRINTER_TEXT, build_offline_bundle
+from .demo_data import (
+    OFFLINE_WATCH_THREADS,
+    OFFLINE_WATCH_TRACEPRINTER_TEXT,
+    SAMPLE_TRACEPRINTER_TEXT,
+    build_offline_bundle,
+)
 from .target_conn import TargetConfig, TargetConnection, TargetConnectionError
 from .trace_parser import parse_traceprinter_output
 
@@ -249,16 +254,19 @@ class DashboardController:
         if not proc_name.strip():
             raise ValueError("proc name cannot be empty")
         if self.offline:
-            bundle = build_offline_bundle()
-            offline_threads = {"threads": bundle["status"]["threads"].get("top_priority_threads", [])}
+            offline_threads = {"threads": OFFLINE_WATCH_THREADS}
             pv = filter_threads_for_process(offline_threads, proc_name=proc_name)
+            combined_trace = SAMPLE_TRACEPRINTER_TEXT + "\n" + OFFLINE_WATCH_TRACEPRINTER_TEXT
             tr = parse_traceprinter_output(
-                SAMPLE_TRACEPRINTER_TEXT, cycles_per_sec=2797763644, filter_proc_substr=proc_name
+                combined_trace, cycles_per_sec=2797763644, filter_proc_substr=proc_name
             )
-            tr["kev_bytes"] = 41972
+            tr["kev_bytes"] = 44544 if "io-sock" in proc_name.lower() else 38912
+            dp99 = tr["dispatch_latency_us"]["p99"]
             self._append_log(
                 f"qnxpulse watch --proc {proc_name}",
-                f"matched PIDs={tr.get('filter', {}).get('matched_pids', [])} | dispatch P99={tr['dispatch_latency_us']['p99']:.2f}us",
+                f"PIDs={pv['matched_pids'] or tr.get('filter', {}).get('matched_pids', [])} "
+                f"threads={pv['thread_count'] or len(tr.get('top_dispatch_threads', []))} | "
+                f"dispatch P99={dp99:.2f}us ({tr['dispatch_latency_us']['samples']} pairs)",
                 level="ok",
             )
             self._last_error = None
@@ -355,6 +363,140 @@ class DashboardController:
                 self._busy = False
                 self._version += 1
 
+    def import_artifact(
+        self, filename: str, content: str, cycles_per_sec: int | None = None
+    ) -> dict[str, Any]:
+        """Load an arbitrary QNXPulse JSON report or raw traceprinter -n -v dump for analysis."""
+        clean_name = Path(filename or "uploaded_artifact").name
+        stripped = (content or "").strip()
+        if not stripped:
+            raise ValueError("Uploaded file is empty.")
+
+        # 1. Try JSON report formats (compare, export snapshot, collect, bench, trace, watch)
+        if stripped.startswith("{"):
+            try:
+                data = json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid JSON in {clean_name}: {exc.msg}") from exc
+            if not isinstance(data, dict):
+                raise ValueError("JSON root must be an object.")
+
+            updates: dict[str, Any] = {
+                "source_mode": "imported_artifact",
+                "active_scenario": "import",
+            }
+            if isinstance(data.get("status"), dict):
+                updates["status"] = data["status"]
+            if isinstance(data.get("resmgr"), dict):
+                updates["resmgr"] = data["resmgr"]
+
+            comp_obj = data.get("comparison") if isinstance(data.get("comparison"), dict) else data
+            if isinstance(comp_obj.get("fixed_priority_bug"), dict) and isinstance(
+                comp_obj.get("native_inheritance_fix"), dict
+            ):
+                fix_b = comp_obj["fixed_priority_bug"]
+                inh_b = comp_obj["native_inheritance_fix"]
+                updates["comparison"] = comp_obj
+                updates["active_bench"] = (
+                    data.get("active_bench") if isinstance(data.get("active_bench"), dict) else fix_b
+                )
+                updates["regression_gate"] = compare_regression(inh_b, updates["active_bench"])
+                diag_in: dict[str, Any] = {"ipc_bench": updates["active_bench"]}
+                if isinstance(data.get("kernel_trace"), dict):
+                    updates["kernel_trace"] = data["kernel_trace"]
+                    diag_in["kernel_trace"] = data["kernel_trace"]
+                updates["diagnosis_bug"] = diagnose_report(diag_in)
+                self._append_log(
+                    f"import {clean_name} (compare JSON)",
+                    f"fixed P99={fix_b['latency_us']['p99']:.1f}us vs inherit P99={inh_b['latency_us']['p99']:.1f}us | "
+                    f"gate={updates['regression_gate']['verdict']}",
+                    level="ok" if updates["regression_gate"]["verdict"] == "PASS" else "err",
+                )
+                self._last_error = None
+                return self._update(**updates)
+
+            # Single bench / collect / resmgr JSON
+            bench = None
+            if isinstance(data.get("latency_us"), dict):
+                bench = data
+            else:
+                for key in ("ipc_bench", "bench", "client_bench"):
+                    cand = data.get(key)
+                    if isinstance(cand, dict) and isinstance(cand.get("latency_us"), dict):
+                        bench = cand
+                        break
+            trace = data if isinstance(data.get("dispatch_latency_us"), dict) else data.get("kernel_trace")
+            if not isinstance(trace, dict):
+                trace = None
+
+            if bench is None and trace is None:
+                raise ValueError(
+                    "Unsupported JSON schema: expected QNXPulse bench, compare, collect, trace, or watch report."
+                )
+
+            diag_payload: dict[str, Any] = {}
+            if isinstance(data.get("system"), dict):
+                diag_payload["system"] = data["system"]
+            if isinstance(data.get("slog2"), dict):
+                diag_payload["slog2"] = data["slog2"]
+
+            summary_parts: list[str] = []
+            if bench is not None:
+                updates["active_bench"] = bench
+                diag_payload["ipc_bench"] = bench
+                baseline = self._state.get("comparison", {}).get("native_inheritance_fix", bench)
+                updates["regression_gate"] = compare_regression(baseline, bench)
+                summary_parts.append(
+                    f"P50={bench['latency_us']['p50']:.1f}us P99={bench['latency_us']['p99']:.1f}us "
+                    f"gate={updates['regression_gate']['verdict']}"
+                )
+            if trace is not None:
+                updates["kernel_trace"] = trace
+                diag_payload["kernel_trace"] = trace
+                dl = trace.get("dispatch_latency_us", {})
+                summary_parts.append(
+                    f"dispatch P99={float(dl.get('p99', 0.0)):.1f}us ({int(dl.get('samples', 0))} pairs)"
+                )
+            if isinstance(data.get("process"), dict):
+                updates["watch_view"] = data["process"]
+            else:
+                updates["watch_view"] = None
+
+            diag = diagnose_report(diag_payload)
+            updates["diagnosis_bug"] = diag
+            self._append_log(
+                f"import {clean_name} (JSON)",
+                f"{' | '.join(summary_parts)} | {diag['status']} ({diag['health_score']}/100)",
+                level="err" if diag["status"] == "CRITICAL" else "ok",
+            )
+            self._last_error = None
+            return self._update(**updates)
+
+        # 2. Otherwise parse as raw QNX `traceprinter -n -v` text output
+        cps = cycles_per_sec or 2797763644
+        parsed = parse_traceprinter_output(stripped, cycles_per_sec=cps)
+        if parsed["summary"]["total_events"] == 0:
+            raise ValueError(
+                f"No QNX traceprinter events recognized in {clean_name}. "
+                "Upload a QNXPulse JSON report or `traceprinter -n -v` text file."
+            )
+        parsed["kev_bytes"] = len(stripped.encode("utf-8"))
+        diag = diagnose_report({"kernel_trace": parsed})
+        dl = parsed["dispatch_latency_us"]
+        self._append_log(
+            f"import {clean_name} (traceprinter text)",
+            f"{parsed['summary']['total_events']} events | dispatch P99={dl['p99']:.2f}us ({dl['samples']} pairs) | {diag['status']}",
+            level="err" if diag["status"] == "CRITICAL" else "ok",
+        )
+        self._last_error = None
+        return self._update(
+            source_mode="imported_artifact",
+            active_scenario="import",
+            watch_view=None,
+            kernel_trace=parsed,
+            diagnosis_bug=diag,
+        )
+
 
 def create_server(
     config: TargetConfig,
@@ -380,11 +522,13 @@ def create_server(
             self.end_headers()
             self.wfile.write(raw)
 
-        def _read_json_body(self) -> dict[str, Any]:
+        def _read_json_body(self, max_bytes: int = 65536) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0") or "0")
             if length <= 0:
                 return {}
-            raw = self.rfile.read(min(length, 65536)).decode("utf-8", errors="replace")
+            if length > max_bytes:
+                raise ValueError(f"Payload too large ({length} bytes; limit {max_bytes} bytes).")
+            raw = self.rfile.read(length).decode("utf-8", errors="replace")
             return json.loads(raw) if raw.strip() else {}
 
         def do_GET(self) -> None:  # noqa: N802
@@ -419,6 +563,18 @@ def create_server(
                 self._send_json(payload)
                 return
 
+            if path == "/api/export":
+                _, payload = controller.snapshot()
+                raw = json.dumps(payload, indent=2).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="qnxpulse-report.json"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
             if path == "/api/events":
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/event-stream")
@@ -447,7 +603,8 @@ def create_server(
         def do_POST(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
             try:
-                body = self._read_json_body()
+                max_bytes = 4 * 1024 * 1024 if path == "/api/action/import" else 65536
+                body = self._read_json_body(max_bytes=max_bytes)
                 if path == "/api/action/compare":
                     self._send_json(controller.run_compare())
                     return
@@ -466,6 +623,13 @@ def create_server(
                     return
                 if path == "/api/action/resmgr":
                     self._send_json(controller.run_resmgr_compare())
+                    return
+                if path == "/api/action/import":
+                    filename = str(body.get("filename", "artifact"))
+                    content = str(body.get("content", ""))
+                    cps_raw = body.get("cycles_per_sec")
+                    cps = int(cps_raw) if cps_raw is not None else None
+                    self._send_json(controller.import_artifact(filename, content, cycles_per_sec=cps))
                     return
                 if path == "/api/action/refresh":
                     self._send_json(controller.refresh_status_safe())

@@ -63,6 +63,64 @@ t:0x3e5771d000 CPU:01 THREAD          :THREADY            pid:1470485 tid:1
 t:0x3e5771e600 CPU:01 THREAD          :THRUNNING          pid:1470485 tid:1
 """
 
+# Real QNX 8.0.0 KVM process watch samples (io-sock-diag & devb-eide) in native traceprinter format.
+# Kept separate from SAMPLE_TRACEPRINTER_TEXT so compare/trace unit fixtures stay unchanged.
+OFFLINE_WATCH_TRACEPRINTER_TEXT = """\
+t:0x3e58000100 CPU:00 PROCESS         :PROCCREATE_NAME    ppid:1 pid:163853 name:/sbin/io-sock-diag
+t:0x3e58000200 CPU:00 PROCESS         :PROCCREATE_NAME    ppid:1 pid:20489 name:/sbin/devb-eide
+t:0x3e58000300 CPU:00 PROCESS         :PROCTHREAD_NAME    pid:1 tid:2 name:idle_cpu_1
+t:0x3e58000400 CPU:01 PROCESS         :PROCTHREAD_NAME    pid:163853 tid:20 name:pf
+t:0x3e58000500 CPU:01 PROCESS         :PROCTHREAD_NAME    pid:163853 tid:34 name:iousb_poll_tq
+t:0x3e58000600 CPU:01 PROCESS         :PROCTHREAD_NAME    pid:163853 tid:23 name:uma
+t:0x3e58000700 CPU:01 PROCESS         :PROCTHREAD_NAME    pid:163853 tid:15 name:clock
+t:0x3e58000800 CPU:01 PROCESS         :PROCTHREAD_NAME    pid:163853 tid:16 name:clock
+t:0x3e58000900 CPU:00 PROCESS         :PROCTHREAD_NAME    pid:20489 tid:2 name:io_worker
+t:0x3e58000a00 CPU:00 PROCESS         :PROCTHREAD_NAME    pid:20489 tid:3 name:irq_handler
+t:0x3e58000b00 CPU:00 PROCESS         :PROCTHREAD_NAME    pid:20489 tid:4 name:blk_cache
+t:0x3e58010000 CPU:01 THREAD          :THREADY            pid:1 tid:2
+t:0x3e58210000 CPU:01 THREAD          :THRUNNING          pid:1 tid:2
+t:0x3e58220000 CPU:01 THREAD          :THREADY            pid:163853 tid:20
+t:0x3e58286400 CPU:01 THREAD          :THRUNNING          pid:163853 tid:20
+t:0x3e58290000 CPU:01 COMM            :MSG_RECEIVEV/14    chid:0x00000004 pid:163853
+t:0x3e58292400 CPU:01 COMM            :MSG_REPLYV/15      ret_val:0 pid:163853
+t:0x3e582a0000 CPU:01 THREAD          :THREADY            pid:163853 tid:34
+t:0x3e582fa500 CPU:01 THREAD          :THRUNNING          pid:163853 tid:34
+t:0x3e58300000 CPU:01 THREAD          :THREADY            pid:163853 tid:23
+t:0x3e58336400 CPU:01 THREAD          :THRUNNING          pid:163853 tid:23
+t:0x3e58340000 CPU:01 THREAD          :THREADY            pid:163853 tid:15
+t:0x3e5834cd00 CPU:01 THREAD          :THRUNNING          pid:163853 tid:15
+t:0x3e58350000 CPU:01 THREAD          :THREADY            pid:163853 tid:16
+t:0x3e58358700 CPU:01 THREAD          :THRUNNING          pid:163853 tid:16
+t:0x3e58360000 CPU:01 THREAD          :THINTR             pid:163853 tid:20
+t:0x3e58362000 CPU:01 KERNEL          :SEND_IPI_64        target_cpu:0
+t:0x3e58370000 CPU:00 THREAD          :THREADY            pid:20489 tid:2
+t:0x3e58380e00 CPU:00 THREAD          :THRUNNING          pid:20489 tid:2
+t:0x3e58385000 CPU:00 COMM            :MSG_RECEIVEV/14    chid:0x00000007 pid:20489
+t:0x3e58387800 CPU:00 COMM            :MSG_REPLYV/15      ret_val:0 pid:20489
+t:0x3e58390000 CPU:00 THREAD          :THREADY            pid:20489 tid:4
+t:0x3e58397e00 CPU:00 THREAD          :THRUNNING          pid:20489 tid:4
+t:0x3e583a0000 CPU:00 THREAD          :THREADY            pid:20489 tid:3
+t:0x3e583a4400 CPU:00 THREAD          :THRUNNING          pid:20489 tid:3
+t:0x3e583a8000 CPU:00 THREAD          :THINTR             pid:20489 tid:3
+"""
+
+OFFLINE_WATCH_THREADS: list[dict[str, Any]] = [
+    {"pid": 1753109, "tid": 1, "name": "qpulse_ipc_bench", "priority": 30, "policy": "FIFO", "state": "REPLY"},
+    {"pid": 1753109, "tid": 2, "name": "qpulse_ipc_bench", "priority": 12, "policy": "FIFO", "state": "READY"},
+    {"pid": 1753109, "tid": 3, "name": "qpulse_ipc_bench", "priority": 20, "policy": "FIFO", "state": "RUNNING"},
+    {"pid": 1630229, "tid": 1, "name": "qpulse_resmgr", "priority": 30, "policy": "FIFO", "state": "RECEIVE"},
+    {"pid": 1564694, "tid": 1, "name": "qpulse_jitter_load", "priority": 20, "policy": "FIFO", "state": "READY"},
+    {"pid": 163853, "tid": 15, "name": "io-sock-diag", "priority": 21, "policy": "RR", "state": "SIGWAITINFO"},
+    {"pid": 163853, "tid": 16, "name": "io-sock-diag", "priority": 21, "policy": "RR", "state": "SIGWAITINFO"},
+    {"pid": 163853, "tid": 20, "name": "io-sock-diag", "priority": 21, "policy": "RR", "state": "INTR"},
+    {"pid": 163853, "tid": 23, "name": "io-sock-diag", "priority": 21, "policy": "RR", "state": "SEM"},
+    {"pid": 163853, "tid": 34, "name": "io-sock-diag", "priority": 21, "policy": "RR", "state": "RECEIVE"},
+    {"pid": 20489, "tid": 2, "name": "devb-eide", "priority": 21, "policy": "RR", "state": "RECEIVE"},
+    {"pid": 20489, "tid": 3, "name": "devb-eide", "priority": 21, "policy": "RR", "state": "INTR"},
+    {"pid": 20489, "tid": 4, "name": "devb-eide", "priority": 21, "policy": "RR", "state": "SEM"},
+    {"pid": 1, "tid": 3, "name": "procnto-smp-instr", "priority": 255, "policy": "FIFO", "state": "INTR"},
+]
+
 
 def build_offline_bundle() -> dict[str, Any]:
     """Return a full telemetry, comparison, resmgr, trace, and regression bundle."""

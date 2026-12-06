@@ -4,11 +4,15 @@ import io
 import json
 import threading
 import unittest
+from pathlib import Path
+from urllib import error as urlerror
 from urllib import request
 
 from qnxpulse.mcp_server import QNXPulseMCPServer
 from qnxpulse.target_conn import TargetConfig
 from qnxpulse.web_server import create_server
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 class TestMCPServer(unittest.TestCase):
@@ -154,6 +158,62 @@ class TestWebDashboardServer(unittest.TestCase):
         self.assertEqual(code_rm, 200)
         self.assertEqual(res_rm["active_scenario"], "resmgr")
         self.assertGreaterEqual(len(res_rm["activity_log"]), 1)
+
+    def test_offline_watch_iosock_and_devb_populate_real_samples(self) -> None:
+        code_io, res_io = self._post("/api/action/watch", {"proc": "io-sock-diag"})
+        self.assertEqual(code_io, 200)
+        self.assertEqual(res_io["watch_view"]["matched_pids"], [163853])
+        self.assertGreaterEqual(res_io["watch_view"]["thread_count"], 5)
+        self.assertGreaterEqual(res_io["kernel_trace"]["dispatch_latency_us"]["samples"], 5)
+        names_io = {t["thread_name"] for t in res_io["kernel_trace"]["top_dispatch_threads"]}
+        self.assertIn("pf", names_io)
+        self.assertNotIn("idle_cpu_1", names_io)
+
+        code_db, res_db = self._post("/api/action/watch", {"proc": "devb-eide"})
+        self.assertEqual(code_db, 200)
+        self.assertEqual(res_db["watch_view"]["matched_pids"], [20489])
+        self.assertGreaterEqual(res_db["kernel_trace"]["dispatch_latency_us"]["samples"], 3)
+
+    def test_import_artifact_json_trace_and_error_handling(self) -> None:
+        # 1. Import a bench JSON report
+        bug_json = (FIXTURES / "qnx8_fixed_inversion.json").read_text(encoding="utf-8")
+        code_j, res_j = self._post(
+            "/api/action/import", {"filename": "qnx8_fixed_inversion.json", "content": bug_json}
+        )
+        self.assertEqual(code_j, 200)
+        self.assertEqual(res_j["source_mode"], "imported_artifact")
+        self.assertEqual(res_j["active_scenario"], "import")
+        self.assertEqual(res_j["regression_gate"]["verdict"], "FAIL")
+
+        # 2. Import raw traceprinter text
+        raw_trace = (FIXTURES / "sample_traceprinter.txt").read_text(encoding="utf-8")
+        code_t, res_t = self._post(
+            "/api/action/import",
+            {"filename": "sample_traceprinter.txt", "content": raw_trace, "cycles_per_sec": 1000000000},
+        )
+        self.assertEqual(code_t, 200)
+        self.assertEqual(res_t["kernel_trace"]["summary"]["total_events"], 14)
+        self.assertEqual(res_t["diagnosis_bug"]["status"], "CRITICAL")
+        self.assertEqual(res_t["diagnosis_bug"]["findings"][0]["rule_id"], "QNX-SCHED-004")
+
+        # 3. Invalid content returns HTTP 400 with readable error
+        req = request.Request(
+            f"http://127.0.0.1:{self.port}/api/action/import",
+            data=json.dumps({"filename": "bad.txt", "content": "not a qnx trace"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urlerror.HTTPError) as ctx:
+            request.urlopen(req, timeout=5)
+        self.assertEqual(ctx.exception.code, 400)
+
+    def test_export_snapshot_endpoint(self) -> None:
+        with request.urlopen(f"http://127.0.0.1:{self.port}/api/export", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("attachment", resp.headers.get("Content-Disposition", ""))
+            payload = json.loads(resp.read().decode("utf-8"))
+            self.assertIn("comparison", payload)
+            self.assertIn("regression_gate", payload)
 
 
 if __name__ == "__main__":

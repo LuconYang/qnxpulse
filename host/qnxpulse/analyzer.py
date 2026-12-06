@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from typing import Any
 
 
@@ -320,3 +321,95 @@ def compare_regression(
         "checks": checks,
         "current_diagnosis": diagnosis,
     }
+
+
+def render_regression_markdown(
+    result: dict[str, Any],
+    title: str = "QNXPulse CI Latency Regression Gate",
+) -> str:
+    """Render a compare_regression() result as GitHub Flavored Markdown (for $GITHUB_STEP_SUMMARY)."""
+    verdict = str(result.get("verdict", "UNKNOWN"))
+    failed_cnt = int(result.get("failed_gate_count", 0))
+    diag = result.get("current_diagnosis") or {}
+    status = str(diag.get("status", "UNKNOWN"))
+    score = diag.get("health_score", "--")
+    badge = "PASS" if verdict == "PASS" else f"FAIL ({failed_cnt} gate breach{'es' if failed_cnt != 1 else ''})"
+
+    lines: list[str] = [
+        f"## {title}",
+        "",
+        f"**Verdict:** `{badge}` | **Health Score:** `{score}/100 ({status})`",
+        "",
+        "| Metric | Baseline | Current | Delta | Limit | Gate |",
+        "| :--- | ---: | ---: | ---: | :--- | :---: |",
+    ]
+    for chk in result.get("checks", []):
+        gate_str = "**PASS**" if chk["passed"] else "**FAIL**"
+        if not chk.get("gate"):
+            gate_str = "INFO"
+        lines.append(
+            f"| `{chk['metric']}` | `{chk['baseline']:.2f}` | `{chk['current']:.2f}` "
+            f"| `{chk['delta_pct']:+.2f}%` | `{chk['limit']}` | {gate_str} |"
+        )
+
+    findings = diag.get("findings") or []
+    if findings:
+        lines.extend(["", "### Deterministic QNX 8.0 Diagnostics", ""])
+        for f in findings:
+            lines.append(f"- **`[{f['severity']}] {f['rule_id']}` -- {f['title']}**")
+            lines.append(f"  - *Evidence*: {f['evidence']}")
+            lines.append(f"  - *Recommended Fix*: {f['qnx_fix']}")
+            if f.get("code_hint"):
+                lines.append(f"  - *Code Hint*: `{f['code_hint']}`")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_regression_junit_xml(
+    result: dict[str, Any],
+    testsuite_name: str = "qnxpulse.ci_regression_gate",
+) -> str:
+    """Render a compare_regression() result as standard JUnit XML for CI test reporters."""
+    checks = list(result.get("checks", []))
+    diag = result.get("current_diagnosis") or {}
+    findings = diag.get("findings") or []
+    failures = [c for c in checks if c.get("gate") and not c.get("passed")]
+
+    suite = ET.Element(
+        "testsuite",
+        attrib={
+            "name": testsuite_name,
+            "tests": str(len(checks)),
+            "failures": str(len(failures)),
+            "errors": "0",
+            "skipped": "0",
+        },
+    )
+    diag_summary = "; ".join(
+        f"[{f['severity']}] {f['rule_id']}: {f['evidence']} Fix: {f['qnx_fix']}" for f in findings
+    )
+    for chk in checks:
+        tc = ET.SubElement(
+            suite,
+            "testcase",
+            attrib={
+                "classname": testsuite_name,
+                "name": str(chk["metric"]),
+            },
+        )
+        if chk.get("gate") and not chk.get("passed"):
+            fail_el = ET.SubElement(
+                tc,
+                "failure",
+                attrib={
+                    "type": "LatencyRegressionGateFailure",
+                    "message": (
+                        f"{chk['metric']} regressed from {chk['baseline']:.2f} to {chk['current']:.2f} "
+                        f"({chk['delta_pct']:+.2f}%, limit {chk['limit']})"
+                    ),
+                },
+            )
+            fail_el.text = diag_summary or "QNX 8.0 real-time latency regression detected."
+
+    xml_bytes = ET.tostring(suite, encoding="utf-8", xml_declaration=True)
+    return xml_bytes.decode("utf-8") + "\n"

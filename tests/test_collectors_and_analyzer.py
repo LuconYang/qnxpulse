@@ -2,9 +2,15 @@
 
 import json
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from qnxpulse.analyzer import compare_regression, diagnose_report
+from qnxpulse.analyzer import (
+    compare_regression,
+    diagnose_report,
+    render_regression_junit_xml,
+    render_regression_markdown,
+)
 from qnxpulse.collectors import (
     filter_threads_for_process,
     parse_pidin_info,
@@ -104,6 +110,29 @@ class TestCollectorsAndAnalyzer(unittest.TestCase):
     def test_ci_regression_invalid_inputs_raise(self) -> None:
         with self.assertRaises(ValueError):
             compare_regression({}, {})
+
+    def test_render_regression_markdown_and_junit_xml(self) -> None:
+        baseline = json.loads((FIXTURES / "qnx8_inherit_baseline.json").read_text(encoding="utf-8"))
+        regressed = json.loads((FIXTURES / "qnx8_fixed_inversion.json").read_text(encoding="utf-8"))
+
+        fail_res = compare_regression(baseline, regressed)
+        md_fail = render_regression_markdown(fail_res, title="QNX 8.0 Gate")
+        self.assertIn("## QNX 8.0 Gate", md_fail)
+        self.assertIn("FAIL (2 gate breaches)", md_fail)
+        self.assertIn("QNX-PI-001", md_fail)
+        self.assertIn("ChannelCreate(0)", md_fail)
+
+        xml_fail = render_regression_junit_xml(fail_res)
+        root_fail = ET.fromstring(xml_fail)
+        self.assertEqual(root_fail.tag, "testsuite")
+        self.assertEqual(root_fail.attrib["failures"], "2")
+        self.assertEqual(len(root_fail.findall(".//failure")), 2)
+
+        pass_res = compare_regression(baseline, baseline)
+        md_pass = render_regression_markdown(pass_res)
+        self.assertIn("`PASS`", md_pass)
+        root_pass = ET.fromstring(render_regression_junit_xml(pass_res))
+        self.assertEqual(root_pass.attrib["failures"], "0")
 
 
 if __name__ == "__main__":

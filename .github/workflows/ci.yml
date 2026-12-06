@@ -37,3 +37,29 @@ jobs:
             --trace-file tests/fixtures/sample_traceprinter.txt \
             --cycles-per-sec 1000000000 \
             --json > /dev/null
+
+      - name: Publish QNXPulse CI Regression Summary (Markdown & JUnit XML)
+        run: |
+          mkdir -p .tmp/ci-reports
+          set +e
+          PYTHONPATH=host python3 -m qnxpulse diff \
+            tests/fixtures/qnx8_inherit_baseline.json \
+            tests/fixtures/qnx8_fixed_inversion.json \
+            --title "Negative Gate Verification: Fixed-Priority Inversion Bug (Expected FAIL)" \
+            --markdown-out "$GITHUB_STEP_SUMMARY" \
+            --markdown-append \
+            --junit-out .tmp/ci-reports/junit-bug.xml
+          BUG_RC=$?
+          set -e
+          if [ "$BUG_RC" -ne 1 ]; then
+            echo "Expected exit code 1 on priority inversion regression, got $BUG_RC" >&2
+            exit 1
+          fi
+
+          PYTHONPATH=host python3 -m qnxpulse diff \
+            tests/fixtures/qnx8_inherit_baseline.json \
+            tests/fixtures/qnx8_inherit_baseline.json \
+            --title "Positive Gate Verification: Native QNX 8.0 Priority Inheritance (Expected PASS)" \
+            --markdown-out "$GITHUB_STEP_SUMMARY" \
+            --markdown-append \
+            --junit-out .tmp/ci-reports/junit-pass.xml

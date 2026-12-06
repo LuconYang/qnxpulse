@@ -275,7 +275,13 @@
   function renderAll(state) {
     const modePill = $("mode-pill");
     const isLive = state.source_mode === "live_qnx";
-    modePill.innerHTML = `<i class="live-dot" aria-hidden="true"></i>${isLive ? "LIVE QNX 8.0" : "REPLAY · REAL QNX 8.0 CAPTURE"}`;
+    const isImported = state.source_mode === "imported_artifact";
+    const modeLabel = isLive
+      ? "LIVE QNX 8.0"
+      : isImported
+        ? "IMPORTED ARTIFACT"
+        : "REPLAY · REAL QNX 8.0 CAPTURE";
+    modePill.innerHTML = `<i class="live-dot" aria-hidden="true"></i>${modeLabel}`;
     modePill.className = `pill ${isLive ? "pill-green" : "pill-blue"}`;
 
     const ts = (state.updated_utc || "").replace("T", " ").slice(11, 19);
@@ -312,7 +318,7 @@
       resmgr: "btn-resmgr",
       trace: "btn-trace",
     };
-    const activeBtnId = activeBtnMap[state.active_scenario] || "btn-compare";
+    const activeBtnId = activeBtnMap[state.active_scenario] || "";
     ["btn-compare", "btn-fixed", "btn-inherit", "btn-resmgr", "btn-trace"].forEach((id) => {
       const el = $(id);
       if (!el) return;
@@ -320,6 +326,12 @@
       el.classList.toggle("btn-secondary", id !== activeBtnId);
       el.disabled = Boolean(state.busy);
     });
+    const impBtn = $("btn-import");
+    if (impBtn) {
+      impBtn.disabled = Boolean(state.busy);
+      impBtn.classList.toggle("btn-primary", state.active_scenario === "import");
+      impBtn.classList.toggle("btn-ghost", state.active_scenario !== "import");
+    }
 
     renderWaveform(comp, state.active_scenario);
     renderDiagnosisAndGate(state.regression_gate, state.diagnosis_bug);
@@ -336,7 +348,12 @@
         body: JSON.stringify(body || {}),
       });
       const data = await resp.json();
-      if (data && !data.error) renderAll(data);
+      if (data && data.error) {
+        $("error-banner").textContent = `Action notice: ${data.error}`;
+        $("error-banner").classList.remove("hidden");
+      } else if (data) {
+        renderAll(data);
+      }
     } catch (err) {
       $("error-banner").textContent = `Request failed: ${err.message}`;
       $("error-banner").classList.remove("hidden");
@@ -350,6 +367,27 @@
   $("btn-trace").addEventListener("click", () => triggerAction("/api/action/trace"));
   $("btn-watch-iosock").addEventListener("click", () => triggerAction("/api/action/watch", { proc: "io-sock-diag" }));
   $("btn-watch-devb").addEventListener("click", () => triggerAction("/api/action/watch", { proc: "devb-eide" }));
+
+  const fileInput = $("file-import");
+  if ($("btn-import") && fileInput) {
+    $("btn-import").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      if (file.size > 3.5 * 1024 * 1024) {
+        $("error-banner").textContent = "Import limit exceeded: please select a file under 3.5 MB.";
+        $("error-banner").classList.remove("hidden");
+        fileInput.value = "";
+        return;
+      }
+      try {
+        const text = await file.text();
+        await triggerAction("/api/action/import", { filename: file.name, content: text });
+      } finally {
+        fileInput.value = "";
+      }
+    });
+  }
 
   $("btn-copy-mcp").addEventListener("click", async () => {
     try {

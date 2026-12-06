@@ -39,6 +39,14 @@
         <button class="btn btn-secondary" id="btn-trace" data-action="trace">
           Capture .kev
         </button>
+        <span class="action-divider" aria-hidden="true"></span>
+        <input type="file" id="file-import" accept=".json,.txt,.log" hidden />
+        <button class="btn btn-ghost" id="btn-import" title="Analyze any local QNXPulse JSON or traceprinter -n -v text file">
+          Import Trace/JSON
+        </button>
+        <a class="btn btn-ghost" id="btn-export" href="/api/export" download="qnxpulse-report.json" title="Download current diagnostic snapshot as JSON">
+          Export JSON
+        </a>
       </nav>
     </div>
   </header>
@@ -230,7 +238,7 @@
 
   <footer class="footer">
     <span>QNXPulse v0.1.0 -- Apache-2.0 -- QNX SDP 8.0 Host Tool</span>
-    <span class="mono">CLI: qnxpulse {status|collect|bench|trace|diff|serve|mcp}</span>
+    <span class="mono">CLI: qnxpulse {status|collect|bench|trace|watch|diff|serve|mcp}</span>
   </footer>
 
   <script src="/app.js"></script>

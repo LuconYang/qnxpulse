@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .analyzer import compare_regression, diagnose_report
+from .analyzer import (
+    compare_regression,
+    diagnose_report,
+    render_regression_junit_xml,
+    render_regression_markdown,
+)
 from .collectors import (
     capture_and_parse_trace,
     collect_system_status,
@@ -322,6 +327,18 @@ def cmd_trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_text(path: str | None, content: str, append: bool = False) -> None:
+    if not path:
+        return
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    mode = "a" if append else "w"
+    with p.open(mode, encoding="utf-8") as fh:
+        if append and p.exists() and p.stat().st_size > 0:
+            fh.write("\n")
+        fh.write(content)
+
+
 def cmd_diff(args: argparse.Namespace) -> int:
     baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
     current = json.loads(Path(args.current).read_text(encoding="utf-8"))
@@ -333,6 +350,12 @@ def cmd_diff(args: argparse.Namespace) -> int:
         dispatch_p99_threshold_pct=args.dispatch_p99_threshold,
     )
     _write_json(args.out, result)
+    if args.markdown_out:
+        md = render_regression_markdown(result, title=args.title)
+        _write_text(args.markdown_out, md, append=args.markdown_append)
+    if args.junit_out:
+        junit_xml = render_regression_junit_xml(result)
+        _write_text(args.junit_out, junit_xml, append=False)
 
     if args.json:
         print(json.dumps(result, indent=2))
@@ -522,6 +545,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_df.add_argument("--max-miss-rate", type=float, default=0.0, help="Max allowed deadline miss rate %%")
     p_df.add_argument("--dispatch-p99-threshold", type=float, default=30.0)
     p_df.add_argument("--out", help="Write diff JSON to file")
+    p_df.add_argument(
+        "--markdown-out",
+        help="Write GitHub Flavored Markdown summary (e.g. $GITHUB_STEP_SUMMARY)",
+    )
+    p_df.add_argument(
+        "--markdown-append",
+        action="store_true",
+        help="Append to --markdown-out instead of overwriting",
+    )
+    p_df.add_argument("--junit-out", help="Write standard JUnit XML report for CI test viewers")
+    p_df.add_argument(
+        "--title",
+        default="QNXPulse CI Latency Regression Gate",
+        help="Heading title used in --markdown-out",
+    )
     p_df.add_argument("--json", action="store_true")
     p_df.set_defaults(func=cmd_diff)
 

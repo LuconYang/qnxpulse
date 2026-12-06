@@ -25,8 +25,8 @@ Traditional GUI profilers are powerful for manual post-mortems, but hard to auto
 
 1. **Native QNX 8.0 C11 Probes & Resource Manager (`target/`)** -- exercises 6 QNX-specific kernel subsystems (`ChannelCreate`/`MsgSend`/`MsgReply`, `_NTO_CHF_FIXED_PRIORITY` vs native priority inheritance, `/dev/qpulse` Resource Manager with custom `devctl`, `slog2_register`/`slog2c` native system logging, `ThreadCtl(_NTO_TCTL_RUNMASK)` RT core pinning, and 64-bit `ClockCycles()` timing).
 2. **Zero-Instrumentation Profiling & Instrumented Kernel Trace (`procnto-smp-instr`)** -- attach to **any arbitrary running QNX 8.0 process** via `qnxpulse watch --proc <name>` (e.g. `io-sock-diag`, `devb-eide`, or your own service) or capture concurrent crime-scene `.kev` traces (`--with-trace`) via `tracelogger` + host `traceprinter` to compute per-thread **`THREADY -> THRUNNING` dispatch latency** (excluding prio-0 `idle_cpu_*` noise).
-3. **Deterministic Root-Cause Engine & CI Gate (`qnxpulse diff`)** -- zero external API keys required; flags `QNX-PI-001` priority inversion, `QNX-DL-002` deadline misses, `QNX-SCHED-004` dispatch starvation, and `QNX-LOG-006` `slogger2` alerts with C fix snippets and non-zero CI exit codes (validated in `.github/workflows/ci.yml`).
-4. **Real-Time Web Oscilloscope (`qnxpulse serve`)** -- zero-dependency HTTP + SSE diagnostic dashboard with live and offline-replay modes.
+3. **Deterministic Root-Cause Engine & CI Gate (`qnxpulse diff`)** -- zero external API keys required; flags `QNX-PI-001` priority inversion, `QNX-DL-002` deadline misses, `QNX-SCHED-004` dispatch starvation, and `QNX-LOG-006` `slogger2` alerts with C fix snippets, non-zero CI exit codes, native **GitHub Actions Markdown Job Summary** (`--markdown-out`), and **JUnit XML** (`--junit-out`) reports (validated in `.github/workflows/ci.yml`).
+4. **Real-Time Web Oscilloscope & Offline Artifact Workbench (`qnxpulse serve`)** -- zero-dependency HTTP + SSE diagnostic dashboard with live QNX 8.0 control, verified offline replay (including `Watch io-sock-diag` / `devb-eide`), local JSON/`traceprinter` file import, and one-click JSON report export.
 5. **Native stdio MCP Server (`qnxpulse mcp`)** -- exposes 6 QNX 8.0 diagnostic tools over JSON-RPC 2.0 to Claude, Gemini, Cursor, or any MCP-compatible AI agent.
 
 ---
@@ -94,7 +94,7 @@ Captured directly on KVM-accelerated **QNX OS `8.0.0` (`x86_64`, 2 vCPU @ 2.797 
 Evaluators can verify all unit tests, CI regression gating, `.kev` trace parsing, the Web dashboard, and the MCP Server on macOS/Linux/WSL immediately using captured QNX 8.0 fixtures:
 
 ```bash
-# 1. Run full offline E2E suite (20 unit/integration tests + CLI diff + trace + watch + MCP roundtrip)
+# 1. Run full offline E2E suite (25 unit/integration tests + CLI diff + trace + watch + MCP roundtrip)
 ./scripts/run_e2e_regression.sh --offline
 
 # 2. Zero-instrumentation process profiling (offline trace filter demo)
@@ -192,6 +192,6 @@ qnxpulse/
 ├── .github/workflows/ci.yml     # Ubuntu + macOS x Python 3.9/3.12 CI gate
 ├── docs/                        # Verified live QNX 8.0.0 dashboard screenshots
 ├── scripts/                     # setup_qemu_target.sh & run_e2e_regression.sh
-├── tests/                       # 20 unit & integration tests + verified QNX 8.0 fixtures
+├── tests/                       # 25 unit & integration tests + verified QNX 8.0 fixtures
 └── codelab/                     # 5-part hands-on QNX 8.0 real-time diagnostics tutorial
 ```

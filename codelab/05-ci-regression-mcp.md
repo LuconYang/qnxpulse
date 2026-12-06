@@ -36,7 +36,7 @@ Output:
 CI exit code: 1
 ```
 
-### Example GitHub Actions Step
+### Example GitHub Actions Step (with Job Summary & JUnit XML)
 
 ```yaml
 - name: QNX 8.0 Real-Time Latency Gate
@@ -44,7 +44,9 @@ CI exit code: 1
     PYTHONPATH=host python3 -m qnxpulse diff \
       baselines/qnx8_ipc_baseline.json \
       artifacts/current_run.json \
-      --p99-threshold 20 --max-miss-rate 0
+      --p99-threshold 20 --max-miss-rate 0 \
+      --markdown-out "$GITHUB_STEP_SUMMARY" \
+      --junit-out artifacts/qnxpulse-junit.xml
 ```
 
 ---
@@ -67,7 +69,7 @@ PYTHONPATH=host python3 -m qnxpulse serve --offline --port 8765
 ssh -L 8765:127.0.0.1:8765 user@your-gce-vm
 ```
 
-Open `http://127.0.0.1:8765` and click **Fixed-Prio Bug** -> **Native Inherit** -> **Compare Inversion vs Inherit** to watch the latency waveform, CI Regression Gate (`FAIL -> PASS`), and deterministic root-cause score (`0/100 CRITICAL -> 100/100 HEALTHY`) update live.
+Open `http://127.0.0.1:8765` and click **Fixed-Prio Bug** -> **Native Inherit** -> **Compare Inversion vs Inherit** (or **Watch io-sock-diag** / **Import Trace/JSON** / **Export JSON**) to inspect waveforms, `.kev` thread dispatch hotspots, CI Regression Gate verdicts (`FAIL -> PASS`), and deterministic root-cause scores (`0/100 CRITICAL -> 100/100 HEALTHY`).
 
 ---
 

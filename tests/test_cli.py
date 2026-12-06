@@ -73,6 +73,54 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(data["process"]["matched_pids"], [1470485])
         self.assertEqual(data["diagnosis"]["status"], "CRITICAL")
 
+    def test_cli_diff_markdown_and_junit_exports(self) -> None:
+        base = str(FIXTURES / "qnx8_inherit_baseline.json")
+        bug = str(FIXTURES / "qnx8_fixed_inversion.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            md_path = Path(tmp) / "summary.md"
+            junit_fail = Path(tmp) / "junit_fail.xml"
+            junit_pass = Path(tmp) / "junit_pass.xml"
+
+            with redirect_stdout(io.StringIO()):
+                rc_fail = main(
+                    [
+                        "diff",
+                        base,
+                        bug,
+                        "--title",
+                        "Bug Run",
+                        "--markdown-out",
+                        str(md_path),
+                        "--junit-out",
+                        str(junit_fail),
+                    ]
+                )
+            self.assertEqual(rc_fail, 1)
+
+            with redirect_stdout(io.StringIO()):
+                rc_pass = main(
+                    [
+                        "diff",
+                        base,
+                        base,
+                        "--title",
+                        "Healthy Run",
+                        "--markdown-out",
+                        str(md_path),
+                        "--markdown-append",
+                        "--junit-out",
+                        str(junit_pass),
+                    ]
+                )
+            self.assertEqual(rc_pass, 0)
+
+            md_text = md_path.read_text(encoding="utf-8")
+            self.assertIn("## Bug Run", md_text)
+            self.assertIn("## Healthy Run", md_text)
+            self.assertIn("QNX-PI-001", md_text)
+            self.assertIn('failures="2"', junit_fail.read_text(encoding="utf-8"))
+            self.assertIn('failures="0"', junit_pass.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
