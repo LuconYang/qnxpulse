@@ -13,6 +13,7 @@
 | **Target Platforms** | QEMU `x86_64` (KVM hardware-accelerated) + `aarch64le` cross-compile verified |
 | **Toolchain** | `qcc` (GCC 12.2.0 `gcc_ntox86_64`, `gcc_ntoaarch64le`), `mkqnximage`, `tracelogger`, `traceprinter`, `pidin`, `qconn`, `slog2info` |
 | **Host Requirements** | Python 3.9+ (**zero third-party pip/npm dependencies**) |
+| **Demo Video** | [Watch 2:33 Live QNX 8.0 Demo (YouTube)](https://youtu.be/_PvuUTCcfGw) |
 | **License** | [Apache-2.0](LICENSE) |
 
 ---
@@ -51,7 +52,7 @@ flowchart LR
     C["target_conn.py<br/>SSH + SCP + qconn :8000"]
     TP["trace_parser.py<br/>traceprinter -> THREADY->THRUNNING"]
     AN["analyzer.py<br/>6 Deterministic Rules + CI Diff Gate"]
-    CLI["CLI: status / collect / bench / trace / diff"]
+    CLI["CLI: status / collect / bench / trace / watch / diff"]
     WEB["web_server.py<br/>HTTP + SSE Dashboard (:8765)"]
     MCP["mcp_server.py<br/>stdio JSON-RPC 2.0 MCP Server"]
     C --> TP --> AN
@@ -80,7 +81,7 @@ Captured directly on KVM-accelerated **QNX OS `8.0.0` (`x86_64`, 2 vCPU @ 2.797 
 - **Kernel trace verified**: `tracelogger -n 1` captured `41,972` bytes (`.kev`), parsed with `0` errors via `traceprinter -n -v` into `1,780` microkernel events (`PROCCREATE_NAME`, `PROCTHREAD_NAME`, `THREADY`, `THRUNNING`, `THINTR`, `SEND_IPI_64`, `MSG_RECEIVEV`, `MSG_REPLYV`).
 - **Dual-arch cross-compilation verified**: all 3 C11 target binaries compile cleanly with `-std=c11 -O2 -Wall -Wextra -Werror` for both `gcc_ntox86_64` and `gcc_ntoaarch64le`.
 
-### Live QNX 8.0 Visual Showcase
+### Live QNX 8.0 Dashboard Captures
 
 | Native Priority Inheritance Verified (`HEALTHY 100/100`, `CI PASS`) | Zero-Instrumentation `Watch io-sock-diag` + `/dev/qpulse` & `slog2info` |
 | :---: | :---: |
@@ -91,7 +92,7 @@ Captured directly on KVM-accelerated **QNX OS `8.0.0` (`x86_64`, 2 vCPU @ 2.797 
 
 ## 30-Second Offline Quickstart (No QNX SDP Required)
 
-Evaluators can verify all unit tests, CI regression gating, `.kev` trace parsing, the Web dashboard, and the MCP Server on macOS/Linux/WSL immediately using captured QNX 8.0 fixtures:
+Verify all unit tests, CI regression gating, `.kev` trace parsing, the Web dashboard, and the MCP Server on macOS/Linux/WSL immediately using captured QNX 8.0 fixtures:
 
 ```bash
 # 1. Run full offline E2E suite (25 unit/integration tests + CLI diff + trace + watch + MCP roundtrip)
