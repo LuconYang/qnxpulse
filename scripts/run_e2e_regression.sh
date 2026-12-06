@@ -50,10 +50,10 @@ import json, sys
 lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
 assert len(lines) == 3, f"expected 3 responses, got {len(lines)}"
 assert lines[0]["result"]["serverInfo"]["name"] == "qnxpulse"
-assert len(lines[1]["result"]["tools"]) == 5
+assert len(lines[1]["result"]["tools"]) == 6
 payload = json.loads(lines[2]["result"]["content"][0]["text"])
 assert payload["impact"]["p99_reduction_factor"] > 5.0
-print("[OK] MCP Server verified: 5 tools, P99 reduction factor =", payload["impact"]["p99_reduction_factor"])
+print("[OK] MCP Server verified: 6 tools, P99 reduction factor =", payload["impact"]["p99_reduction_factor"])
 ' "${OUT_DIR}/mcp_roundtrip.jsonl"
 
   echo "=== [SUCCESS] Offline E2E verification passed. Artifacts saved in ${OUT_DIR} ==="
@@ -93,16 +93,16 @@ run_live() {
   python3 -m qnxpulse status --ssh-port "$SSH_PORT" --qconn-port "$QCONN_PORT" --key "$SSH_KEY" \
     --out "${OUT_DIR}/live_status.json"
 
-  echo "=== [5/6] Running live Priority Inversion vs Native Inheritance + /dev/qpulse + .kev trace ==="
-  python3 -m qnxpulse bench --mode compare --raw-samples \
+  echo "=== [5/6] Running live Priority Inversion (+ crime-scene .kev) + /dev/qpulse + arbitrary process watch ==="
+  python3 -m qnxpulse bench --mode compare --raw-samples --with-trace \
     --ssh-port "$SSH_PORT" --qconn-port "$QCONN_PORT" --key "$SSH_KEY" \
     --out "${OUT_DIR}/live_compare.json"
   python3 -m qnxpulse bench --resmgr --mode inherit --interference \
     --ssh-port "$SSH_PORT" --qconn-port "$QCONN_PORT" --key "$SSH_KEY" \
     --out "${OUT_DIR}/live_resmgr_inherit.json"
-  python3 -m qnxpulse trace \
+  python3 -m qnxpulse watch --proc io-sock-diag \
     --ssh-port "$SSH_PORT" --qconn-port "$QCONN_PORT" --key "$SSH_KEY" \
-    --out "${OUT_DIR}/live_trace.json"
+    --out "${OUT_DIR}/live_watch_iosock.json"
 
   echo "=== [6/6] Running CI regression gate against live captured JSON ==="
   python3 -c '

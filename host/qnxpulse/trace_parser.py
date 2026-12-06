@@ -71,8 +71,14 @@ def parse_traceprinter_output(
     text: str,
     cycles_per_sec: int | None = None,
     timeline_limit: int = 80,
+    filter_pids: set[int] | None = None,
+    filter_proc_substr: str | None = None,
 ) -> dict[str, Any]:
-    """Parse raw `traceprinter -n -v` stdout into structured microkernel diagnostics."""
+    """Parse raw `traceprinter -n -v` stdout into structured microkernel diagnostics.
+
+    Optionally restrict dispatch-latency, IPC, and timeline output to specific PIDs
+    or a process-name substring for zero-instrumentation third-party process profiling.
+    """
     header_raw: dict[str, str] = {}
     proc_names: dict[int, str] = {}
     thread_names: dict[tuple[int, int], str] = {}
@@ -199,6 +205,16 @@ def parse_traceprinter_output(
                 }
             )
 
+    # Resolve process/PID filter (names may appear mid-trace, so resolve after full scan).
+    matched_pids: set[int] | None = None
+    if filter_pids or filter_proc_substr:
+        matched_pids = set(filter_pids or set())
+        if filter_proc_substr:
+            needle = filter_proc_substr.lower()
+            for pid_k, pname in proc_names.items():
+                if needle in pname.lower() or needle in os.path.basename(pname).lower():
+                    matched_pids.add(pid_k)
+
     # Resolve human-readable labels after full scan (names may appear mid-trace).
     def label_for(pid: int | None, tid: int | None) -> str:
         if pid is None:
@@ -211,6 +227,8 @@ def parse_traceprinter_output(
     timeline: list[dict[str, Any]] = []
     origin_ts = first_ts or 0
     for item in timeline_raw:
+        if matched_pids is not None and item["pid"] not in matched_pids:
+            continue
         rel_us = round(((item["ts_cycles"] - origin_ts) * 1e6) / float(eff_cps), 2)
         timeline.append(
             {
@@ -230,6 +248,8 @@ def parse_traceprinter_output(
         tname = thread_names.get((pid, tid), f"tid:{tid}")
         # Exclude QNX kernel idle threads (prio 0 idle_cpu_N) whose READY->RUNNING wait is CPU busy time.
         if pid == 1 and tname.startswith("idle_"):
+            continue
+        if matched_pids is not None and pid not in matched_pids:
             continue
         all_dispatch_us.extend(vals)
         stats = summarize_latencies(vals)
@@ -254,8 +274,9 @@ def parse_traceprinter_output(
             "proc_name": os.path.basename(proc_names.get(pid, f"pid:{pid}")),
             "ipc_events": count,
         }
-        for pid, count in ipc_by_pid.most_common(10)
-    ]
+        for pid, count in ipc_by_pid.most_common(20)
+        if matched_pids is None or pid in matched_pids
+    ][:10]
 
     duration_ms = 0.0
     if first_ts is not None and last_ts is not None and last_ts >= first_ts:
@@ -265,7 +286,7 @@ def parse_traceprinter_output(
     if "TRACE_VER_MAJOR" in header_raw or "TRACE_VER_MINOR" in header_raw:
         version = f"{header_raw.get('TRACE_VER_MAJOR', '?')}.{header_raw.get('TRACE_VER_MINOR', '?')}"
 
-    return {
+    result = {
         "header": {
             "trace_date": header_raw.get("TRACE_DATE", ""),
             "version": version,
@@ -291,3 +312,9 @@ def parse_traceprinter_output(
         ],
         "timeline_preview": timeline,
     }
+    if matched_pids is not None:
+        result["filter"] = {
+            "proc_substr": filter_proc_substr,
+            "matched_pids": sorted(matched_pids),
+        }
+    return result

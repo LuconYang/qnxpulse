@@ -73,11 +73,12 @@ Open `http://127.0.0.1:8765` and click **Fixed-Prio Bug** -> **Native Inherit** 
 
 ## Step 3: Connect AI Coding Assistants via Native MCP Server (`qnxpulse mcp`)
 
-QNXPulse includes a zero-dependency **Model Context Protocol (MCP)** stdio JSON-RPC 2.0 server exposing 5 tools:
+QNXPulse includes a zero-dependency **Model Context Protocol (MCP)** stdio JSON-RPC 2.0 server exposing 6 tools:
 
 - `qnx_target_status`
 - `qnx_run_priority_inversion_demo`
 - `qnx_capture_kernel_trace`
+- `qnx_watch_process`
 - `qnx_diagnose_report`
 - `qnx_ci_regression_diff`
 

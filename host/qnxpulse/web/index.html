@@ -18,7 +18,7 @@
       </div>
 
       <div class="status-pills">
-        <span class="pill pill-blue" id="mode-pill">CONNECTING</span>
+        <span class="pill pill-blue" id="mode-pill"><i class="live-dot" aria-hidden="true"></i>CONNECTING</span>
         <span class="pill pill-neutral" id="qconn-pill">qconn :8000</span>
         <span class="meta-clock" id="updated-at">--:--:-- UTC</span>
       </div>
@@ -33,8 +33,11 @@
         <button class="btn btn-secondary" id="btn-inherit" data-action="inherit">
           Native Inherit
         </button>
+        <button class="btn btn-secondary" id="btn-resmgr" data-action="resmgr">
+          /dev/qpulse Lab
+        </button>
         <button class="btn btn-secondary" id="btn-trace" data-action="trace">
-          Capture .kev Trace
+          Capture .kev
         </button>
       </nav>
     </div>
@@ -111,6 +114,10 @@
             <span class="legend-item"><i class="swatch swatch-dash"></i>500 us Deadline</span>
           </div>
         </div>
+        <div class="chart-meta-bar">
+          <span class="mini-label">Interactive Oscilloscope Probe</span>
+          <span class="probe-readout mono" id="probe-readout">Hover waveform to inspect exact per-sample microsecond delta</span>
+        </div>
         <div class="chart-wrap" id="waveform-container"></div>
         <div class="quantile-strip" id="quantile-strip"></div>
         <div class="mech-grid" aria-label="QNX 8.0 priority inheritance mechanism">
@@ -149,7 +156,11 @@
             <h2>Instrumented Kernel Trace (procnto-smp-instr)</h2>
             <p class="panel-sub" id="trace-meta">Events, CPU switches, interrupts, and dispatch hotspots</p>
           </div>
-          <span class="pill pill-neutral mono" id="trace-kev-size">-- KB</span>
+          <div class="inline-actions">
+            <button class="btn-inline" id="btn-watch-iosock">Watch io-sock-diag</button>
+            <button class="btn-inline" id="btn-watch-devb">Watch devb-eide</button>
+            <span class="pill pill-neutral mono" id="trace-kev-size">-- KB</span>
+          </div>
         </div>
         <div class="timeline-wrap" id="trace-timeline"></div>
         <table class="data-table">
@@ -183,8 +194,9 @@
         </div>
 
         <div class="subblock">
-          <div class="mini-label">Native QNX Resource Manager (/dev/qpulse devctl)</div>
+          <div class="mini-label">Native QNX Resource Manager (/dev/qpulse devctl &amp; slog2)</div>
           <div class="resmgr-grid" id="resmgr-compare"></div>
+          <div class="slog-strip mono" id="slog-strip"></div>
         </div>
 
         <div class="subblock">
@@ -202,6 +214,17 @@
 }</pre>
         </div>
       </article>
+    </section>
+
+    <section class="card feed-card" aria-label="Live QNX 8.0 target execution telemetry feed">
+      <div class="feed-header">
+        <div class="feed-title-group">
+          <span class="mini-label">Live QNX 8.0 Execution Telemetry Feed</span>
+          <span class="panel-sub">Real commands executed against the QNX 8.0 target via SSH / qconn</span>
+        </div>
+        <span class="pill pill-neutral mono" id="watch-badge">Scope: All Threads</span>
+      </div>
+      <div class="feed-body mono" id="activity-feed"></div>
     </section>
   </main>
 

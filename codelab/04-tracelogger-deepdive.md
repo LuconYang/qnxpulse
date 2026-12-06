@@ -44,7 +44,20 @@ What `qnxpulse trace` executes automatically under the hood:
 
 ---
 
-## Step 2: Inspect Offline `traceprinter` Output Anytime (No Target Required)
+## Step 2: Zero-Instrumentation Profiling of Any Running QNX Process (`qnxpulse watch`)
+
+You do not need to modify or recompile a third-party QNX service to inspect its real-time behavior. Scope both `pidin` thread introspection and `.kev` dispatch latency to any running QNX 8.0 process (such as `io-sock-diag`, `devb-eide`, or your own control daemon):
+
+```bash
+# Live target (attaches to io-sock-diag with zero code changes):
+PYTHONPATH=host python3 -m qnxpulse watch --proc io-sock-diag
+
+# Or capture a concurrent crime-scene .kev while fixed-priority inversion is actively occurring:
+PYTHONPATH=host python3 -m qnxpulse bench --mode compare --with-trace
+```
+
+![Zero-Instrumentation Watch on io-sock-diag and /dev/qpulse](../docs/dashboard-live-watch.png)
+*Live `procnto-smp-instr` kernel trace scoped to QNX 8.0's `io-sock-diag` network manager (`44.5 KB .kev`, `1,979` events, prio-0 `idle_cpu_*` threads automatically filtered) alongside `/dev/qpulse` Resource Manager & `slog2info` diagnostics.*
 
 You can also parse saved `traceprinter -n -v` dumps offline in CI or on macOS:
 

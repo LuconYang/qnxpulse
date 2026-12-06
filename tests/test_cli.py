@@ -53,6 +53,26 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(rc_pass, 0)
         self.assertEqual(json.loads(buf_pass.getvalue())["verdict"], "PASS")
 
+    def test_cli_watch_offline_trace_file(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(
+                [
+                    "watch",
+                    "--proc",
+                    "qpulse_ipc_bench",
+                    "--trace-file",
+                    str(FIXTURES / "sample_traceprinter.txt"),
+                    "--cycles-per-sec",
+                    "1000000000",
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc, 0)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["process"]["matched_pids"], [1470485])
+        self.assertEqual(data["diagnosis"]["status"], "CRITICAL")
+
 
 if __name__ == "__main__":
     unittest.main()

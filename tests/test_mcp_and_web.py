@@ -36,6 +36,7 @@ class TestMCPServer(unittest.TestCase):
                 "qnx_capture_kernel_trace",
                 "qnx_diagnose_report",
                 "qnx_ci_regression_diff",
+                "qnx_watch_process",
             },
         )
 
@@ -44,7 +45,8 @@ class TestMCPServer(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "qnx_target_status", "arguments": {}}},
             {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "qnx_run_priority_inversion_demo", "arguments": {}}},
             {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "qnx_capture_kernel_trace", "arguments": {}}},
-            {"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": {"name": "unknown_tool", "arguments": {}}},
+            {"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": {"name": "qnx_watch_process", "arguments": {"proc_name": "qpulse_ipc_bench"}}},
+            {"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "unknown_tool", "arguments": {}}},
         ]
         stdin = io.StringIO("\n".join(json.dumps(r) for r in requests) + "\n")
         stdout = io.StringIO()
@@ -52,7 +54,7 @@ class TestMCPServer(unittest.TestCase):
         self.assertEqual(rc, 0)
 
         responses = [json.loads(ln) for ln in stdout.getvalue().splitlines() if ln.strip()]
-        self.assertEqual(len(responses), 4)
+        self.assertEqual(len(responses), 5)
 
         status_data = json.loads(responses[0]["result"]["content"][0]["text"])
         self.assertEqual(status_data["system"]["qnx_release"], "8.0.0")
@@ -66,8 +68,12 @@ class TestMCPServer(unittest.TestCase):
         trace_data = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertGreater(trace_data["dispatch_latency_us"]["samples"], 0)
 
+        watch_data = json.loads(responses[3]["result"]["content"][0]["text"])
+        self.assertEqual(watch_data["kernel_trace"]["filter"]["matched_pids"], [1470485])
+        self.assertFalse(responses[3]["result"]["isError"])
+
         # Unknown tool returns clean MCP isError=True rather than crashing
-        self.assertTrue(responses[3]["result"]["isError"])
+        self.assertTrue(responses[4]["result"]["isError"])
 
 
 class TestWebDashboardServer(unittest.TestCase):
@@ -138,6 +144,16 @@ class TestWebDashboardServer(unittest.TestCase):
         code_tr, res_tr = self._post("/api/action/trace", {})
         self.assertEqual(code_tr, 200)
         self.assertEqual(res_tr["active_scenario"], "trace")
+
+        code_w, res_w = self._post("/api/action/watch", {"proc": "qpulse_ipc_bench"})
+        self.assertEqual(code_w, 200)
+        self.assertEqual(res_w["active_scenario"], "watch")
+        self.assertEqual(res_w["kernel_trace"]["filter"]["matched_pids"], [1470485])
+
+        code_rm, res_rm = self._post("/api/action/resmgr", {})
+        self.assertEqual(code_rm, 200)
+        self.assertEqual(res_rm["active_scenario"], "resmgr")
+        self.assertGreaterEqual(len(res_rm["activity_log"]), 1)
 
 
 if __name__ == "__main__":

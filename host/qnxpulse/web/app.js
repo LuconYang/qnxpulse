@@ -49,16 +49,56 @@
     const fixOpacity = activeScenario === "bench_fixed" ? "0.25" : "0.98";
 
     container.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="QNX 8.0 IPC latency waveform">
+      <svg id="wave-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="QNX 8.0 IPC latency waveform">
         ${gridLines}
         <line x1="${padL}" y1="${dlY}" x2="${W - padR}" y2="${dlY}" stroke="#9F2F2D" stroke-width="1.3" stroke-dasharray="5 4"/>
         <text x="${W - padR - 4}" y="${Number(dlY) - 5}" text-anchor="end" font-size="10" fill="#9F2F2D" font-family="SF Mono, monospace">DEADLINE ${deadline} us</text>
-        <polyline fill="none" stroke="#C63632" stroke-width="2" opacity="${bugOpacity}" points="${poly(sBug)}"/>
-        <polyline fill="none" stroke="#2E7D32" stroke-width="2.2" opacity="${fixOpacity}" points="${poly(sFix)}"/>
+        <polyline class="wave-line" fill="none" stroke="#C63632" stroke-width="2" opacity="${bugOpacity}" points="${poly(sBug)}"/>
+        <polyline class="wave-line" fill="none" stroke="#2E7D32" stroke-width="2.2" opacity="${fixOpacity}" points="${poly(sFix)}"/>
+        <g id="probe-group" opacity="0">
+          <line id="probe-vline" x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#5C5B57" stroke-width="1" stroke-dasharray="3 3"/>
+          <circle id="probe-dot-bug" cx="${padL}" cy="${padT}" r="4" fill="#C63632" stroke="#FFFFFF" stroke-width="1.5"/>
+          <circle id="probe-dot-fix" cx="${padL}" cy="${padT}" r="4" fill="#2E7D32" stroke="#FFFFFF" stroke-width="1.5"/>
+        </g>
+        <rect id="probe-hit" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair"/>
         <text x="${padL}" y="${H - 6}" font-size="10" fill="#84837E" font-family="SF Mono, monospace">Sample #1</text>
         <text x="${W - padR}" y="${H - 6}" text-anchor="end" font-size="10" fill="#84837E" font-family="SF Mono, monospace">Sample #${Math.max(sBug.length, sFix.length)} (us)</text>
       </svg>
     `;
+
+    const svgEl = $("wave-svg");
+    const hitEl = $("probe-hit");
+    const grp = $("probe-group");
+    const vline = $("probe-vline");
+    const dotBug = $("probe-dot-bug");
+    const dotFix = $("probe-dot-fix");
+    const readout = $("probe-readout");
+    const maxN = Math.max(sBug.length, sFix.length);
+
+    if (hitEl && svgEl && maxN > 1) {
+      const updateProbe = (clientX) => {
+        const rect = svgEl.getBoundingClientRect();
+        const svgX = ((clientX - rect.left) / rect.width) * W;
+        const ratio = Math.max(0, Math.min(1, (svgX - padL) / plotW));
+        const idx = Math.round(ratio * (maxN - 1));
+        const vb = sBug[Math.min(idx, sBug.length - 1)];
+        const vf = sFix[Math.min(idx, sFix.length - 1)];
+        const px = xOf(idx, maxN).toFixed(1);
+        vline.setAttribute("x1", px);
+        vline.setAttribute("x2", px);
+        dotBug.setAttribute("cx", px);
+        dotBug.setAttribute("cy", yOf(vb).toFixed(1));
+        dotFix.setAttribute("cx", px);
+        dotFix.setAttribute("cy", yOf(vf).toFixed(1));
+        grp.setAttribute("opacity", "1");
+        readout.textContent = `Sample #${idx + 1} · Fixed ${vb.toFixed(1)} us · Inherit ${vf.toFixed(1)} us · Delta -${(vb - vf).toFixed(1)} us`;
+      };
+      hitEl.addEventListener("mousemove", (ev) => updateProbe(ev.clientX));
+      hitEl.addEventListener("mouseleave", () => {
+        grp.setAttribute("opacity", "0");
+        readout.textContent = "Hover waveform to inspect exact per-sample microsecond delta";
+      });
+    }
 
     $("quantile-strip").innerHTML = `
       <div class="q-box"><div class="mini-label">Fixed P50</div><div class="q-val" style="color:var(--red-ink)">${fmtUs(bug.latency_us.p50)}</div></div>
@@ -194,12 +234,48 @@
         </div>
       `;
     }
+
+    const slog = status?.slog2 || {};
+    const slogEl = $("slog-strip");
+    if (slogEl) {
+      if (slog.errors && slog.errors.length > 0) {
+        slogEl.className = "slog-strip mono";
+        slogEl.textContent = `slog2info [${slog.error_count} err]: ${slog.errors[0]}`;
+      } else {
+        slogEl.className = "slog-strip clean mono";
+        slogEl.textContent = `slog2info: 0 errors (${slog.total_lines || 0} system log lines inspected)`;
+      }
+    }
+  }
+
+  function renderFeed(state) {
+    const feedEl = $("activity-feed");
+    const badgeEl = $("watch-badge");
+    const wv = state.watch_view;
+    if (badgeEl) {
+      if (wv?.query?.proc_name) {
+        badgeEl.textContent = `Watch: ${wv.query.proc_name} (${wv.thread_count || 0} threads)`;
+      } else {
+        badgeEl.textContent = "Scope: All Target Threads";
+      }
+    }
+    const items = state.activity_log || [];
+    if (feedEl) {
+      feedEl.innerHTML = items.length
+        ? items.map((it) => `
+            <div class="feed-line">
+              <span class="feed-ts">[${esc(it.ts)}]</span>
+              <span class="feed-cmd">$ ${esc(it.cmd)}</span>
+              <span class="${it.level === "err" ? "feed-res-err" : "feed-res-ok"}">-&gt; ${esc(it.result)}</span>
+            </div>`).join("")
+        : `<div class="feed-line"><span class="feed-ts">[ready]</span><span class="feed-cmd">$ qnxpulse serve</span><span class="feed-res-ok">-&gt; connected and awaiting action</span></div>`;
+    }
   }
 
   function renderAll(state) {
     const modePill = $("mode-pill");
     const isLive = state.source_mode === "live_qnx";
-    modePill.textContent = isLive ? "LIVE QNX 8.0" : "REPLAY · REAL QNX 8.0 CAPTURE";
+    modePill.innerHTML = `<i class="live-dot" aria-hidden="true"></i>${isLive ? "LIVE QNX 8.0" : "REPLAY · REAL QNX 8.0 CAPTURE"}`;
     modePill.className = `pill ${isLive ? "pill-green" : "pill-blue"}`;
 
     const ts = (state.updated_utc || "").replace("T", " ").slice(11, 19);
@@ -233,23 +309,23 @@
       compare: "btn-compare",
       bench_fixed: "btn-fixed",
       bench_inherit: "btn-inherit",
+      resmgr: "btn-resmgr",
       trace: "btn-trace",
     };
     const activeBtnId = activeBtnMap[state.active_scenario] || "btn-compare";
-    ["btn-compare", "btn-fixed", "btn-inherit", "btn-trace"].forEach((id) => {
+    ["btn-compare", "btn-fixed", "btn-inherit", "btn-resmgr", "btn-trace"].forEach((id) => {
       const el = $(id);
+      if (!el) return;
       el.classList.toggle("btn-primary", id === activeBtnId);
       el.classList.toggle("btn-secondary", id !== activeBtnId);
+      el.disabled = Boolean(state.busy);
     });
 
     renderWaveform(comp, state.active_scenario);
     renderDiagnosisAndGate(state.regression_gate, state.diagnosis_bug);
     renderTrace(state.kernel_trace);
     renderTargetTelemetry(state.status, state.resmgr);
-
-    ["btn-compare", "btn-fixed", "btn-inherit", "btn-trace"].forEach((id) => {
-      $(id).disabled = Boolean(state.busy);
-    });
+    renderFeed(state);
   }
 
   async function triggerAction(endpoint, body) {
@@ -270,7 +346,10 @@
   $("btn-compare").addEventListener("click", () => triggerAction("/api/action/compare"));
   $("btn-fixed").addEventListener("click", () => triggerAction("/api/action/bench", { mode: "fixed", interference: true }));
   $("btn-inherit").addEventListener("click", () => triggerAction("/api/action/bench", { mode: "inherit", interference: true }));
+  $("btn-resmgr").addEventListener("click", () => triggerAction("/api/action/resmgr"));
   $("btn-trace").addEventListener("click", () => triggerAction("/api/action/trace"));
+  $("btn-watch-iosock").addEventListener("click", () => triggerAction("/api/action/watch", { proc: "io-sock-diag" }));
+  $("btn-watch-devb").addEventListener("click", () => triggerAction("/api/action/watch", { proc: "devb-eide" }));
 
   $("btn-copy-mcp").addEventListener("click", async () => {
     try {

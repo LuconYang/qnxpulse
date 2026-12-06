@@ -14,8 +14,10 @@ from .collectors import (
     capture_and_parse_trace,
     collect_system_status,
     run_ipc_bench,
+    run_ipc_bench_with_trace,
     run_priority_inversion_comparison,
     run_resmgr_experiment,
+    watch_process,
 )
 from .mcp_server import QNXPulseMCPServer
 from .target_conn import TargetConfig, TargetConnection, TargetConnectionError
@@ -188,8 +190,12 @@ def cmd_bench(args: argparse.Namespace) -> int:
             deadline_us=args.deadline_us,
             cpu=args.cpu,
             raw_samples=args.raw_samples,
+            with_trace=args.with_trace,
         )
-        comp["diagnosis_fixed"] = diagnose_report(comp["fixed_priority_bug"])
+        bug_payload = dict(comp["fixed_priority_bug"])
+        if "kernel_trace" in comp:
+            bug_payload = {"ipc_bench": comp["fixed_priority_bug"], "kernel_trace": comp["kernel_trace"]}
+        comp["diagnosis_fixed"] = diagnose_report(bug_payload)
         comp["diagnosis_inherit"] = diagnose_report(comp["native_inheritance_fix"])
         _write_json(args.out, comp)
         if args.json:
@@ -214,7 +220,41 @@ def cmd_bench(args: argparse.Namespace) -> int:
             f"(saved {imp['p99_saved_us']:.2f} us), "
             f"deadline miss {imp['miss_rate_before_pct']:.2f}% -> {imp['miss_rate_after_pct']:.2f}%"
         )
+        if "kernel_trace" in comp:
+            kt = comp["kernel_trace"]
+            dl = kt["dispatch_latency_us"]
+            print(
+                f"  Crime .kev  : {kt['summary']['total_events']} events, "
+                f"filtered dispatch n={dl['samples']} p50={dl['p50']:.2f}us p99={dl['p99']:.2f}us max={dl['max']:.2f}us"
+            )
         _print_diagnosis(comp["diagnosis_fixed"])
+        return 0
+
+    if args.with_trace:
+        paired = run_ipc_bench_with_trace(
+            conn,
+            mode=args.mode,
+            iterations=args.iterations,
+            work_us=args.work_us,
+            period_us=args.period_us,
+            interference=args.interference,
+            cpu=args.cpu,
+            deadline_us=args.deadline_us,
+            raw_samples=args.raw_samples,
+        )
+        paired["diagnosis"] = diagnose_report(paired)
+        _write_json(args.out, paired)
+        if args.json:
+            print(json.dumps(paired, indent=2))
+            return 0
+        lat = paired["ipc_bench"]["latency_us"]
+        dl = paired["kernel_trace"]["dispatch_latency_us"]
+        print(
+            f"IPC Bench + Crime .kev ({args.mode}, interference={args.interference}): "
+            f"p50={lat['p50']:.2f}us p99={lat['p99']:.2f}us | "
+            f"dispatch p99={dl['p99']:.2f}us max={dl['max']:.2f}us (n={dl['samples']})"
+        )
+        _print_diagnosis(paired["diagnosis"])
         return 0
 
     res = run_ipc_bench(
@@ -333,6 +373,71 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_watch(args: argparse.Namespace) -> int:
+    if not args.proc and args.pid is None:
+        raise ValueError("Provide --proc <name> or --pid <pid> to watch a QNX process.")
+
+    if args.trace_file:
+        text = Path(args.trace_file).read_text(encoding="utf-8", errors="replace")
+        filter_pids = {args.pid} if args.pid is not None else None
+        trace = parse_traceprinter_output(
+            text,
+            cycles_per_sec=args.cycles_per_sec,
+            filter_pids=filter_pids,
+            filter_proc_substr=args.proc,
+        )
+        data: dict[str, Any] = {
+            "mode": "offline_trace_watch",
+            "process": {
+                "query": {"proc_name": args.proc, "pid": args.pid},
+                "matched_pids": trace.get("filter", {}).get("matched_pids", []),
+                "thread_count": len(trace.get("top_dispatch_threads", [])),
+            },
+            "kernel_trace": trace,
+        }
+    else:
+        conn = _conn_from_args(args)
+        data = watch_process(
+            conn,
+            proc_name=args.proc,
+            pid=args.pid,
+            capture_trace=not args.no_trace,
+            buffers=args.buffers,
+        )
+
+    data["diagnosis"] = diagnose_report(data)
+    _write_json(args.out, data)
+
+    if args.json:
+        print(json.dumps(data, indent=2))
+        return 0
+
+    pv = data["process"]
+    print(
+        f"Watched Process: query={pv['query']} matched_pids={pv['matched_pids']} "
+        f"threads={pv['thread_count']}"
+    )
+    if pv.get("state_histogram"):
+        print(
+            f"  States={pv['state_histogram']} Policies={pv.get('policy_histogram')} "
+            f"PrioRange={pv.get('priority_range')}"
+        )
+    if "kernel_trace" in data:
+        kt = data["kernel_trace"]
+        dl = kt["dispatch_latency_us"]
+        print(
+            f"  Scoped Dispatch (THREADY->THRUNNING, n={dl['samples']}): "
+            f"p50={dl['p50']:.2f}us p99={dl['p99']:.2f}us max={dl['max']:.2f}us"
+        )
+        for t in kt["top_dispatch_threads"][:5]:
+            print(
+                f"    - {t['proc_name']}/{t['thread_name']} (pid={t['pid']}, tid={t['tid']}): "
+                f"p50={t['p50_us']:.2f}us p99={t['p99_us']:.2f}us max={t['max_us']:.2f}us (n={t['samples']})"
+            )
+    _print_diagnosis(data["diagnosis"])
+    return 0
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     cfg = TargetConfig(
         host=args.host,
@@ -390,6 +495,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_bn.add_argument("--deadline-us", type=float, default=500.0)
     p_bn.add_argument("--interference", action="store_true")
     p_bn.add_argument("--raw-samples", action="store_true")
+    p_bn.add_argument(
+        "--with-trace",
+        action="store_true",
+        help="Capture concurrent tracelogger .kev during the fixed-priority benchmark to record the preemption crime scene",
+    )
     p_bn.add_argument("--out", help="Write JSON report to file")
     p_bn.add_argument("--json", action="store_true")
     p_bn.set_defaults(func=cmd_bench)
@@ -426,6 +536,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Replay verified QNX 8.0 KVM capture snapshots without a live target",
     )
     p_sv.set_defaults(func=cmd_serve)
+
+    # watch (zero-instrumentation arbitrary QNX 8.0 process profiling)
+    p_wa = sub.add_parser(
+        "watch", help="Zero-instrumentation profiling of any running QNX 8.0 process by name or PID"
+    )
+    _add_target_args(p_wa)
+    p_wa.add_argument("--proc", help="Process name substring (e.g. io-sock-diag, devb-eide, qpulse_resmgr)")
+    p_wa.add_argument("--pid", type=int, default=None, help="Specific target PID")
+    p_wa.add_argument("--no-trace", action="store_true", help="Skip tracelogger .kev capture")
+    p_wa.add_argument("--buffers", type=int, default=1)
+    p_wa.add_argument("--trace-file", help="Optional offline traceprinter text dump to filter by process")
+    p_wa.add_argument("--cycles-per-sec", type=int, default=None)
+    p_wa.add_argument("--out", help="Write JSON report to file")
+    p_wa.add_argument("--json", action="store_true")
+    p_wa.set_defaults(func=cmd_watch)
 
     # mcp
     p_mcp = sub.add_parser("mcp", help="Run zero-dependency stdio MCP Server for AI coding assistants")

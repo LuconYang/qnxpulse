@@ -14,6 +14,7 @@
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #include <sys/resmgr.h>
+#include <sys/slog2.h>
 #include <sys/syspage.h>
 #include <sys/utsname.h>
 #include <time.h>
@@ -50,7 +51,21 @@ typedef struct {
 } resmgr_state_t;
 
 static resmgr_state_t g_state;
+static slog2_buffer_t g_slog_buf = NULL;
 static volatile sig_atomic_t g_stop = 0;
+
+static void init_slog2(void) {
+    slog2_buffer_set_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.buffer_set_name = "qpulse_resmgr";
+    cfg.num_buffers = 1;
+    cfg.verbosity_level = SLOG2_INFO;
+    cfg.buffer_config[0].buffer_name = "telemetry";
+    cfg.buffer_config[0].num_pages = 2;
+    if (slog2_register(&cfg, &g_slog_buf, 0) != 0) {
+        g_slog_buf = NULL;
+    }
+}
 
 static void handle_signal(int sig) {
     (void)sig;
@@ -177,6 +192,11 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_t *ocb)
     g_state.total_service_ns += svc_ns;
     g_state.last_base_prio = g_state.base_prio;
     g_state.last_cur_prio = sp.sched_curpriority;
+    if (g_state.devctl_count == 1 && g_state.fixed_priority && g_slog_buf != NULL) {
+        slog2c(
+            g_slog_buf, 201, SLOG2_ERROR,
+            "ERROR: /dev/qpulse running with _NTO_CHF_FIXED_PRIORITY (priority inheritance disabled)");
+    }
     if (sp.sched_curpriority < g_state.min_cur_prio) {
         g_state.min_cur_prio = sp.sched_curpriority;
     }
@@ -395,9 +415,19 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    init_slog2();
+    if (g_slog_buf != NULL) {
+        slog2c(
+            g_slog_buf, 100, SLOG2_INFO,
+            fixed_priority
+                ? "qpulse_resmgr attached /dev/qpulse (mode=fixed)"
+                : "qpulse_resmgr attached /dev/qpulse (mode=inherit)");
+    }
+
     fprintf(stdout,
-            "{\"event\":\"resmgr_started\",\"device\":\"%s\",\"pid\":%d,\"mode\":\"%s\",\"cpu\":%d,\"prio\":%d}\n",
-            dev_path, (int)getpid(), fixed_priority ? "fixed" : "inherit", g_state.pinned_cpu, prio);
+            "{\"event\":\"resmgr_started\",\"device\":\"%s\",\"pid\":%d,\"mode\":\"%s\",\"cpu\":%d,\"prio\":%d,\"slog2\":%s}\n",
+            dev_path, (int)getpid(), fixed_priority ? "fixed" : "inherit", g_state.pinned_cpu, prio,
+            g_slog_buf != NULL ? "true" : "false");
     fflush(stdout);
 
     while (!g_stop) {

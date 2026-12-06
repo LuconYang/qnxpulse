@@ -127,6 +127,37 @@ def parse_pidin_threads(raw: str) -> dict[str, Any]:
         "policy_histogram": dict(policy_counts),
         "priority_buckets": dict(prio_buckets),
         "top_priority_threads": top_rt,
+        "threads": threads,
+    }
+
+
+def filter_threads_for_process(
+    parsed_threads: dict[str, Any],
+    proc_name: str | None = None,
+    pid: int | None = None,
+) -> dict[str, Any]:
+    """Filter parsed `pidin` thread rows for an arbitrary third-party QNX process."""
+    all_rows = parsed_threads.get("threads", [])
+    needle = proc_name.lower() if proc_name else None
+    matched = [
+        row
+        for row in all_rows
+        if (pid is not None and row["pid"] == pid)
+        or (needle is not None and needle in row["name"].lower())
+    ]
+    pids = sorted({row["pid"] for row in matched})
+    states = Counter(row["state"] for row in matched)
+    policies = Counter(row["policy"] for row in matched)
+    prios = [row["priority"] for row in matched]
+    return {
+        "query": {"proc_name": proc_name, "pid": pid},
+        "matched_pids": pids,
+        "process_names": sorted({row["name"] for row in matched}),
+        "thread_count": len(matched),
+        "priority_range": {"min": min(prios), "max": max(prios)} if prios else {"min": 0, "max": 0},
+        "state_histogram": dict(states),
+        "policy_histogram": dict(policies),
+        "threads": matched,
     }
 
 
@@ -219,19 +250,36 @@ def run_priority_inversion_comparison(
     deadline_us: float = 500.0,
     cpu: int = 1,
     raw_samples: bool = True,
+    with_trace: bool = False,
 ) -> dict[str, Any]:
     """Run paired fixed-priority vs native-inheritance benchmarks under identical interference."""
-    fixed_res = run_ipc_bench(
-        conn,
-        mode="fixed",
-        iterations=iterations,
-        work_us=work_us,
-        period_us=period_us,
-        interference=True,
-        cpu=cpu,
-        deadline_us=deadline_us,
-        raw_samples=raw_samples,
-    )
+    crime_trace = None
+    if with_trace:
+        paired = run_ipc_bench_with_trace(
+            conn,
+            mode="fixed",
+            iterations=iterations,
+            work_us=work_us,
+            period_us=period_us,
+            interference=True,
+            cpu=cpu,
+            deadline_us=deadline_us,
+            raw_samples=raw_samples,
+        )
+        fixed_res = paired["ipc_bench"]
+        crime_trace = paired["kernel_trace"]
+    else:
+        fixed_res = run_ipc_bench(
+            conn,
+            mode="fixed",
+            iterations=iterations,
+            work_us=work_us,
+            period_us=period_us,
+            interference=True,
+            cpu=cpu,
+            deadline_us=deadline_us,
+            raw_samples=raw_samples,
+        )
     inherit_res = run_ipc_bench(
         conn,
         mode="inherit",
@@ -246,7 +294,7 @@ def run_priority_inversion_comparison(
     p99_fixed = fixed_res["latency_us"]["p99"]
     p99_inherit = inherit_res["latency_us"]["p99"]
     speedup = round(p99_fixed / p99_inherit, 2) if p99_inherit > 0 else 0.0
-    return {
+    out: dict[str, Any] = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "experiment": "priority_inversion_vs_inheritance",
         "fixed_priority_bug": fixed_res,
@@ -260,6 +308,116 @@ def run_priority_inversion_comparison(
             "server_prio_inherited": inherit_res["priorities"]["server_observed_max"],
         },
     }
+    if crime_trace is not None:
+        out["kernel_trace"] = crime_trace
+    return out
+
+
+def run_ipc_bench_with_trace(
+    conn: TargetConnection,
+    mode: str = "fixed",
+    iterations: int = 150,
+    work_us: int = 150,
+    period_us: int = 600,
+    interference: bool = True,
+    cpu: int = 1,
+    deadline_us: float = 500.0,
+    raw_samples: bool = True,
+    buffers: int = 1,
+    traceprinter_bin: str = "traceprinter",
+) -> dict[str, Any]:
+    """Run qpulse_ipc_bench concurrently with tracelogger to capture the exact .kev crime scene."""
+    bin_path = f"{conn.config.remote_bin_dir}/qpulse_ipc_bench"
+    args = [
+        bin_path,
+        f"--mode={mode}",
+        f"--iterations={iterations}",
+        f"--work-us={work_us}",
+        f"--period-us={period_us}",
+        f"--cpu={cpu}",
+        f"--deadline-us={deadline_us}",
+    ]
+    if interference:
+        args.append("--interference")
+    if raw_samples:
+        args.append("--raw-samples")
+
+    remote_kev = "/tmp/qpulse_crime.kev"
+    remote_json = "/tmp/qpulse_bench_out.json"
+    script = (
+        f"rm -f {remote_kev} {remote_json}\n"
+        f"{' '.join(args)} > {remote_json} &\n"
+        "BENCH_PID=$!\n"
+        "sleep 0.06\n"
+        f"tracelogger -n {buffers} -f {remote_kev} >/dev/null 2>&1 || true\n"
+        "wait $BENCH_PID\n"
+        f"cat {remote_json}\n"
+    )
+    raw = conn.run_ssh(script, timeout=max(45, conn.config.timeout_sec)).strip()
+    json_lines = [ln for ln in raw.splitlines() if ln.strip().startswith("{")]
+    if not json_lines:
+        raise TargetConnectionError(f"Missing JSON from concurrent bench+trace run:\n{raw}")
+    bench_res = json.loads(json_lines[-1])
+
+    with tempfile.NamedTemporaryFile(prefix="qnxpulse_crime_", suffix=".kev", delete=False) as tf:
+        local_kev = tf.name
+    try:
+        conn.scp_from(remote_kev, local_kev, timeout=30)
+        kev_bytes = os.path.getsize(local_kev)
+        proc = subprocess.run(
+            [traceprinter_bin, "-f", local_kev, "-n", "-v"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise TargetConnectionError(
+                f"Host `{traceprinter_bin}` failed (rc={proc.returncode}): {proc.stderr.strip()}"
+            )
+        parsed = parse_traceprinter_output(
+            proc.stdout,
+            cycles_per_sec=bench_res.get("cycles_per_sec"),
+            filter_pids={int(bench_res["pid"])} if bench_res.get("pid") else None,
+        )
+        parsed["kev_bytes"] = kev_bytes
+        return {"ipc_bench": bench_res, "kernel_trace": parsed}
+    finally:
+        if os.path.exists(local_kev):
+            os.remove(local_kev)
+
+
+def watch_process(
+    conn: TargetConnection,
+    proc_name: str | None = None,
+    pid: int | None = None,
+    capture_trace: bool = True,
+    buffers: int = 1,
+    traceprinter_bin: str = "traceprinter",
+) -> dict[str, Any]:
+    """Zero-instrumentation live diagnostic view of any arbitrary running QNX 8.0 process."""
+    if not proc_name and pid is None:
+        raise ValueError("Specify either proc_name or pid to watch.")
+
+    status = collect_system_status(conn)
+    proc_view = filter_threads_for_process(status["threads"], proc_name=proc_name, pid=pid)
+    result: dict[str, Any] = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "uname": status["uname"],
+        "system": status["system"],
+        "process": proc_view,
+        "slog2": status["slog2"],
+    }
+    if capture_trace and proc_view["matched_pids"]:
+        trace = capture_and_parse_trace(
+            conn,
+            buffers=buffers,
+            traceprinter_bin=traceprinter_bin,
+            filter_pids=set(proc_view["matched_pids"]),
+            filter_proc_substr=proc_name,
+        )
+        result["kernel_trace"] = trace
+    return result
 
 
 def run_resmgr_experiment(
@@ -313,6 +471,8 @@ def capture_and_parse_trace(
     buffers: int = 1,
     cycles_per_sec: int | None = None,
     traceprinter_bin: str = "traceprinter",
+    filter_pids: set[int] | None = None,
+    filter_proc_substr: str | None = None,
 ) -> dict[str, Any]:
     """Capture a live QNX 8.0 .kev trace via tracelogger and parse with host traceprinter."""
     remote_kev = "/tmp/qpulse_live.kev"
@@ -335,7 +495,12 @@ def capture_and_parse_trace(
             raise TargetConnectionError(
                 f"Host `{traceprinter_bin}` failed (rc={proc.returncode}): {proc.stderr.strip()}"
             )
-        parsed = parse_traceprinter_output(proc.stdout, cycles_per_sec=cycles_per_sec)
+        parsed = parse_traceprinter_output(
+            proc.stdout,
+            cycles_per_sec=cycles_per_sec,
+            filter_pids=filter_pids,
+            filter_proc_substr=filter_proc_substr,
+        )
         parsed["kev_bytes"] = kev_bytes
         return parsed
     finally:

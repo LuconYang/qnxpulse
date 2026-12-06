@@ -40,7 +40,7 @@ $(BUILD_DIR)/qpulse_ipc_bench: src/qpulse_ipc_bench.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< -o $@
 
 $(BUILD_DIR)/qpulse_resmgr: src/qpulse_resmgr.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $< -o $@
+	$(CC) $(CFLAGS) $< -o $@ -lslog2
 
 $(BUILD_DIR)/qpulse_jitter_load: src/qpulse_jitter_load.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< -o $@

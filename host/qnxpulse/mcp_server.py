@@ -17,7 +17,9 @@ from .analyzer import compare_regression, diagnose_report
 from .collectors import (
     capture_and_parse_trace,
     collect_system_status,
+    filter_threads_for_process,
     run_priority_inversion_comparison,
+    watch_process,
 )
 from .demo_data import build_offline_bundle
 from .target_conn import TargetConfig, TargetConnection
@@ -107,6 +109,23 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "qnx_watch_process",
+        "description": (
+            "Zero-instrumentation live or offline diagnostic inspection of any arbitrary QNX 8.0 "
+            "process by name substring or PID: returns thread priorities, states, and scoped "
+            "THREADY->THRUNNING dispatch latencies from .kev kernel traces."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "proc_name": {"type": "string", "description": "Process name substring (e.g. io-sock-diag, qpulse_ipc_bench)"},
+                "pid": {"type": "integer", "minimum": 1},
+                "capture_trace": {"type": "boolean", "default": True},
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -184,6 +203,40 @@ class QNXPulseMCPServer:
                 p99_threshold_pct=float(arguments.get("p99_threshold_pct", 20.0)),
                 max_miss_rate_pct=float(arguments.get("max_miss_rate_pct", 0.0)),
             )
+
+        if name == "qnx_watch_process":
+            proc_name = arguments.get("proc_name")
+            pid = arguments.get("pid")
+            if not proc_name and pid is None:
+                raise ValueError("Provide 'proc_name' or 'pid'")
+            if self.offline:
+                bundle = build_offline_bundle()
+                # Build synthetic rows from top_priority_threads + kernel trace filter for offline demo
+                offline_threads = {"threads": bundle["status"]["threads"].get("top_priority_threads", [])}
+                pv = filter_threads_for_process(offline_threads, proc_name=proc_name, pid=pid)
+                from .demo_data import SAMPLE_TRACEPRINTER_TEXT
+
+                tr = parse_traceprinter_output(
+                    SAMPLE_TRACEPRINTER_TEXT,
+                    cycles_per_sec=2797763644,
+                    filter_pids={int(pid)} if pid is not None else None,
+                    filter_proc_substr=proc_name,
+                )
+                out = {
+                    "source_mode": "offline_replay",
+                    "process": pv,
+                    "kernel_trace": tr,
+                }
+                out["diagnosis"] = diagnose_report(out)
+                return out
+            res = watch_process(
+                self.conn,
+                proc_name=proc_name,
+                pid=int(pid) if pid is not None else None,
+                capture_trace=bool(arguments.get("capture_trace", True)),
+            )
+            res["diagnosis"] = diagnose_report(res)
+            return res
 
         raise KeyError(f"Unknown tool: {name}")
 

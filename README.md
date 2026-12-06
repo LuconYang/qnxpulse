@@ -4,6 +4,9 @@
 
 > Built for **QNX Global Hackathon 2026** -- *Developer Tooling & Host Tools*, *Best use of QNX-specific Technologies*, and *Best Codelab / Tutorial*.
 
+![QNXPulse Live QNX 8.0 Dashboard -- Priority Inversion vs Native Inheritance](docs/dashboard-live-compare.png)
+*Captured live on KVM-accelerated QNX OS 8.0.0 (`procnto-smp-instr` + `qconn :8000`): fixed-priority inversion (`1,949 us` P99, `100%` deadline misses) vs QNX 8.0 native priority inheritance (`233 us` P99, `0%` misses -- **8.35x faster**), with concurrent `.kev` kernel trace dispatch profiling and deterministic C fix recommendations.*
+
 | Environment | Verified Specification |
 | :--- | :--- |
 | **QNX Version** | QNX SDP 8.0 / QNX OS `8.0.0` (`procnto-smp-instr`) |
@@ -20,11 +23,11 @@ Real-time QNX 8.0 systems (automotive ECUs, robotics, industrial controllers) re
 
 Traditional GUI profilers are powerful for manual post-mortems, but hard to automate in headless CI pipelines or remote QEMU workflows. **QNXPulse** bridges that gap with:
 
-1. **Native QNX 8.0 C11 Probes & Resource Manager (`target/`)** -- exercises 5 QNX-specific kernel primitives (`ChannelCreate`/`MsgSend`/`MsgReply`, `_NTO_CHF_FIXED_PRIORITY` vs native priority inheritance, `/dev/qpulse` Resource Manager with custom `devctl`, `ThreadCtl(_NTO_TCTL_RUNMASK)` RT core pinning, and 64-bit `ClockCycles()` timing).
-2. **Instrumented Kernel Trace Parser (`procnto-smp-instr`)** -- captures live `.kev` buffers via `tracelogger`, invokes host `traceprinter`, resolves `PROCCREATE_NAME`/`PROCTHREAD_NAME`, and computes per-thread **`THREADY -> THRUNNING` dispatch latency**.
-3. **Deterministic Root-Cause Engine & CI Gate (`qnxpulse diff`)** -- zero external API keys required; flags `QNX-PI-001` priority inversion, `QNX-DL-002` deadline misses, and `QNX-SCHED-004` dispatch starvation with C fix snippets and non-zero CI exit codes.
+1. **Native QNX 8.0 C11 Probes & Resource Manager (`target/`)** -- exercises 6 QNX-specific kernel subsystems (`ChannelCreate`/`MsgSend`/`MsgReply`, `_NTO_CHF_FIXED_PRIORITY` vs native priority inheritance, `/dev/qpulse` Resource Manager with custom `devctl`, `slog2_register`/`slog2c` native system logging, `ThreadCtl(_NTO_TCTL_RUNMASK)` RT core pinning, and 64-bit `ClockCycles()` timing).
+2. **Zero-Instrumentation Profiling & Instrumented Kernel Trace (`procnto-smp-instr`)** -- attach to **any arbitrary running QNX 8.0 process** via `qnxpulse watch --proc <name>` (e.g. `io-sock-diag`, `devb-eide`, or your own service) or capture concurrent crime-scene `.kev` traces (`--with-trace`) via `tracelogger` + host `traceprinter` to compute per-thread **`THREADY -> THRUNNING` dispatch latency** (excluding prio-0 `idle_cpu_*` noise).
+3. **Deterministic Root-Cause Engine & CI Gate (`qnxpulse diff`)** -- zero external API keys required; flags `QNX-PI-001` priority inversion, `QNX-DL-002` deadline misses, `QNX-SCHED-004` dispatch starvation, and `QNX-LOG-006` `slogger2` alerts with C fix snippets and non-zero CI exit codes (validated in `.github/workflows/ci.yml`).
 4. **Real-Time Web Oscilloscope (`qnxpulse serve`)** -- zero-dependency HTTP + SSE diagnostic dashboard with live and offline-replay modes.
-5. **Native stdio MCP Server (`qnxpulse mcp`)** -- exposes 5 QNX 8.0 diagnostic tools over JSON-RPC 2.0 to Claude, Gemini, Cursor, or any MCP-compatible AI agent.
+5. **Native stdio MCP Server (`qnxpulse mcp`)** -- exposes 6 QNX 8.0 diagnostic tools over JSON-RPC 2.0 to Claude, Gemini, Cursor, or any MCP-compatible AI agent.
 
 ---
 
@@ -77,6 +80,13 @@ Captured directly on KVM-accelerated **QNX OS `8.0.0` (`x86_64`, 2 vCPU @ 2.797 
 - **Kernel trace verified**: `tracelogger -n 1` captured `41,972` bytes (`.kev`), parsed with `0` errors via `traceprinter -n -v` into `1,780` microkernel events (`PROCCREATE_NAME`, `PROCTHREAD_NAME`, `THREADY`, `THRUNNING`, `THINTR`, `SEND_IPI_64`, `MSG_RECEIVEV`, `MSG_REPLYV`).
 - **Dual-arch cross-compilation verified**: all 3 C11 target binaries compile cleanly with `-std=c11 -O2 -Wall -Wextra -Werror` for both `gcc_ntox86_64` and `gcc_ntoaarch64le`.
 
+### Live QNX 8.0 Visual Showcase
+
+| Native Priority Inheritance Verified (`HEALTHY 100/100`, `CI PASS`) | Zero-Instrumentation `Watch io-sock-diag` + `/dev/qpulse` & `slog2info` |
+| :---: | :---: |
+| ![QNXPulse Native Priority Inheritance Healthy](docs/dashboard-live-healthy.png) | ![QNXPulse Zero-Instrumentation Watch io-sock-diag](docs/dashboard-live-watch.png) |
+| Server priority floats `12 -> 30` inside the QNX 8.0 microkernel (`0%` misses, CI Gate flips to `PASS`). | Profiles 40 live `io-sock-diag` threads from `.kev` traces (filtering prio-0 `idle_cpu_*` noise) alongside `/dev/qpulse` (`1,769.2 -> 195.83 us`, **9.03x**) and `slog2info`. |
+
 ---
 
 ## 30-Second Offline Quickstart (No QNX SDP Required)
@@ -84,10 +94,14 @@ Captured directly on KVM-accelerated **QNX OS `8.0.0` (`x86_64`, 2 vCPU @ 2.797 
 Evaluators can verify all unit tests, CI regression gating, `.kev` trace parsing, the Web dashboard, and the MCP Server on macOS/Linux/WSL immediately using captured QNX 8.0 fixtures:
 
 ```bash
-# 1. Run full offline E2E suite (18 unit/integration tests + CLI diff + trace + MCP roundtrip)
+# 1. Run full offline E2E suite (20 unit/integration tests + CLI diff + trace + watch + MCP roundtrip)
 ./scripts/run_e2e_regression.sh --offline
 
-# 2. Launch the real-time diagnostic dashboard in verified QNX 8.0 replay mode
+# 2. Zero-instrumentation process profiling (offline trace filter demo)
+PYTHONPATH=host python3 -m qnxpulse watch --proc qpulse_ipc_bench \
+  --trace-file tests/fixtures/sample_traceprinter.txt --cycles-per-sec 1000000000
+
+# 3. Launch the real-time diagnostic dashboard in verified QNX 8.0 replay mode
 PYTHONPATH=host python3 -m qnxpulse serve --offline --port 8765
 # Open http://127.0.0.1:8765 and toggle "Compare Inversion vs Inherit" vs "Native Inherit"
 ```
@@ -109,7 +123,10 @@ make target-all
 # 4. Run full live E2E deployment, benchmarks, .kev trace, and CI regression gate
 ./scripts/run_e2e_regression.sh --live
 
-# 5. Launch live SSE dashboard connected to the running QNX 8.0 QEMU target
+# 5. Profile any arbitrary third-party QNX 8.0 process without modifying its source code
+PYTHONPATH=host python3 -m qnxpulse watch --proc io-sock-diag
+
+# 6. Launch live SSE dashboard connected to the running QNX 8.0 QEMU target
 PYTHONPATH=host python3 -m qnxpulse serve --host 127.0.0.1 --ssh-port 2222 --qconn-port 8000
 ```
 
@@ -133,7 +150,7 @@ Add QNXPulse as a zero-dependency stdio MCP Server to Claude Desktop, Cursor, or
 }
 ```
 
-Pass `"--offline"` in `"args"` to test all 5 MCP tools (`qnx_target_status`, `qnx_run_priority_inversion_demo`, `qnx_capture_kernel_trace`, `qnx_diagnose_report`, `qnx_ci_regression_diff`) without a live target.
+Pass `"--offline"` in `"args"` to test all 6 MCP tools (`qnx_target_status`, `qnx_run_priority_inversion_demo`, `qnx_capture_kernel_trace`, `qnx_watch_process`, `qnx_diagnose_report`, `qnx_ci_regression_diff`) without a live target.
 
 ---
 
@@ -164,7 +181,7 @@ qnxpulse/
 ├── host/                        # Pure Python 3.9+ Host Tool (zero external deps)
 │   ├── pyproject.toml
 │   └── qnxpulse/
-│       ├── cli.py               # status / collect / bench / trace / diff / serve / mcp
+│       ├── cli.py               # status / collect / bench / trace / watch / diff / serve / mcp
 │       ├── target_conn.py       # SSH / SCP / qconn :8000 transport
 │       ├── collectors.py        # pidin / slog2info / bench / resmgr / tracelogger
 │       ├── trace_parser.py      # traceprinter -> THREADY->THRUNNING dispatch latency
@@ -172,7 +189,9 @@ qnxpulse/
 │       ├── mcp_server.py        # stdio JSON-RPC 2.0 MCP Server
 │       ├── web_server.py        # Threaded HTTP + SSE server
 │       └── web/                 # Editorial-minimalist SVG oscilloscope dashboard
+├── .github/workflows/ci.yml     # Ubuntu + macOS x Python 3.9/3.12 CI gate
+├── docs/                        # Verified live QNX 8.0.0 dashboard screenshots
 ├── scripts/                     # setup_qemu_target.sh & run_e2e_regression.sh
-├── tests/                       # 18 unit & integration tests + verified QNX 8.0 fixtures
+├── tests/                       # 20 unit & integration tests + verified QNX 8.0 fixtures
 └── codelab/                     # 5-part hands-on QNX 8.0 real-time diagnostics tutorial
 ```

@@ -64,6 +64,20 @@ class TestTraceParser(unittest.TestCase):
         self.assertEqual(parsed["dispatch_latency_us"]["samples"], 0)
         self.assertEqual(parsed["top_dispatch_threads"], [])
 
+    def test_filter_trace_by_process_substring(self) -> None:
+        raw = (FIXTURES / "sample_traceprinter.txt").read_text(encoding="utf-8")
+        scoped = parse_traceprinter_output(
+            raw, cycles_per_sec=1_000_000_000, filter_proc_substr="qpulse_ipc_bench"
+        )
+        self.assertEqual(scoped["filter"]["matched_pids"], [1470485])
+        self.assertEqual(scoped["dispatch_latency_us"]["samples"], 2)
+
+        none_matched = parse_traceprinter_output(
+            raw, cycles_per_sec=1_000_000_000, filter_proc_substr="nonexistent_proc"
+        )
+        self.assertEqual(none_matched["filter"]["matched_pids"], [])
+        self.assertEqual(none_matched["dispatch_latency_us"]["samples"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

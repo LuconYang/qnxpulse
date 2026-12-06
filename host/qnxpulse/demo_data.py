@@ -246,7 +246,19 @@ def build_offline_bundle() -> dict[str, Any]:
                 {"pid": 1, "tid": 3, "name": "procnto-smp-instr", "priority": 255, "policy": "FIFO", "state": "INTR"},
             ],
         },
-        "slog2": {"total_lines": 18, "recent_lines": [], "error_count": 0, "warning_count": 0, "errors": []},
+        "slog2": {
+            "total_lines": 18,
+            "recent_lines": [
+                "Dec 05 15:06:27.104 qpulse_resmgr.1630229 telemetry 100 INFO qpulse_resmgr attached /dev/qpulse (mode=fixed)",
+                "Dec 05 15:06:27.412 qpulse_resmgr.1630229 telemetry 201 ERROR ERROR: /dev/qpulse running with _NTO_CHF_FIXED_PRIORITY (priority inheritance disabled)",
+                "Dec 05 15:06:29.018 qpulse_resmgr.1630229 telemetry 100 INFO qpulse_resmgr attached /dev/qpulse (mode=inherit)",
+            ],
+            "error_count": 1,
+            "warning_count": 0,
+            "errors": [
+                "Dec 05 15:06:27.412 qpulse_resmgr.1630229 telemetry 201 ERROR ERROR: /dev/qpulse running with _NTO_CHF_FIXED_PRIORITY (priority inheritance disabled)"
+            ],
+        },
         "resmgr_dev_qpulse": {
             "device": "/dev/qpulse",
             "pid": 1630229,
@@ -270,4 +282,31 @@ def build_offline_bundle() -> dict[str, Any]:
         "diagnosis_bug": diagnose_report({**status, "ipc_bench": fixed_bug, "kernel_trace": trace}),
         "diagnosis_fix": diagnose_report({**status, "ipc_bench": inherit_fix}),
         "regression_gate": compare_regression(inherit_fix, fixed_bug),
+        "watch_view": {
+            "query": {"proc_name": "qpulse_ipc_bench", "pid": None},
+            "matched_pids": [1470485],
+            "thread_count": 3,
+            "priority_range": {"min": 12, "max": 30},
+            "state_histogram": {"REPLY": 1, "READY": 1, "RUNNING": 1},
+        },
+        "activity_log": [
+            {
+                "ts": now[11:19],
+                "cmd": "qnxpulse status --qconn-port 8000",
+                "result": "QNX 8.0.0 x86_64 | qconn OK (1.42ms) | 21 procs / 114 threads",
+                "level": "ok",
+            },
+            {
+                "ts": now[11:19],
+                "cmd": "qpulse_ipc_bench --mode=fixed --interference + tracelogger -n 1",
+                "result": "prio 12->12 [LOCKED] | P99=1749.31us | 100% miss | QNX-PI-001 CRITICAL",
+                "level": "err",
+            },
+            {
+                "ts": now[11:19],
+                "cmd": "qpulse_ipc_bench --mode=inherit --interference",
+                "result": "prio 12->30 [INHERITED] | P99=225.32us | 0% miss | 7.76x reduction",
+                "level": "ok",
+            },
+        ],
     }

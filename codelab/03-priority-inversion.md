@@ -56,6 +56,12 @@ Diagnosis: CRITICAL (score=20/100)
 
 Look closely at `prio 12->30`: inside [`qpulse_ipc_bench.c`](../target/src/qpulse_ipc_bench.c), the server calls `SchedGet(0, 0, &sp)` while handling the message and reports `sp.sched_curpriority`. In fixed mode it stays locked at `12`; in native inherit mode the QNX 8.0 microkernel atomically floats it to `30`, immediately preventing preemption by the prio-20 spinner.
 
+![Live QNX 8.0 Priority Inversion vs Native Inheritance](../docs/dashboard-live-compare.png)
+*Live QNXPulse oscilloscope on QNX OS 8.0.0: fixed-priority inversion (`1,949 us` P99, `100%` misses) vs native inheritance (`233 us` P99, `0%` misses -- **8.35x faster**), triggering `QNX-PI-001` and `QNX-DL-002` with exact C fix snippets.*
+
+![Native Priority Inheritance Healthy Verification](../docs/dashboard-live-healthy.png)
+*Switching to native inheritance flips the CI Regression Gate to `PASS` (`HEALTHY 100/100`, `0%` deadline misses).*
+
 ---
 
 ## Step 2: Cross-Process Resource Manager Proof (`/dev/qpulse`)

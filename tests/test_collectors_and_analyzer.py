@@ -5,7 +5,12 @@ import unittest
 from pathlib import Path
 
 from qnxpulse.analyzer import compare_regression, diagnose_report
-from qnxpulse.collectors import parse_pidin_info, parse_pidin_threads, parse_slog2info
+from qnxpulse.collectors import (
+    filter_threads_for_process,
+    parse_pidin_info,
+    parse_pidin_threads,
+    parse_slog2info,
+)
 from qnxpulse.trace_parser import parse_traceprinter_output
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -48,6 +53,11 @@ class TestCollectorsAndAnalyzer(unittest.TestCase):
         self.assertEqual(parsed["policy_histogram"]["FIFO"], 4)
         self.assertEqual(parsed["policy_histogram"]["RR"], 1)
         self.assertEqual(parsed["top_priority_threads"][0]["priority"], 30)
+
+        scoped = filter_threads_for_process(parsed, proc_name="qpulse_ipc_bench")
+        self.assertEqual(scoped["matched_pids"], [1470485])
+        self.assertEqual(scoped["thread_count"], 3)
+        self.assertEqual(scoped["priority_range"], {"min": 12, "max": 30})
 
     def test_parse_slog2info(self) -> None:
         slog = "Dec 05 15:06:27 devb-eide INFO ready\nDec 05 15:07:01 io-sock ERROR link down\n"
